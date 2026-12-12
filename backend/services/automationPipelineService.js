@@ -1,4 +1,4 @@
-const db = require("../config/db");
+﻿const db = require("../config/db");
 
 const {
     acquireAutomationLock,
@@ -443,10 +443,27 @@ async function runAutomation(
         // Live application submission disabled.
 
         console.log(
-            "Automatic application submission: DISABLED"
+            "Checking automatic submission settings"
         );
 
-        summary.emails_sent = 0;
+        const { executeAutomaticSubmission } =
+    require("./automaticSubmissionGateway");
+
+await runStage("Automatic submission", async function() {
+
+    const result = await executeAutomaticSubmission(
+        userId,
+        lock,
+        errors
+    );
+
+    summary.automatic_submission = result;
+    summary.emails_sent = Number(result.sent || 0);
+
+    if (!result.success) {
+        errors.push("Automatic submission failed");
+    }
+});
 
         // 9. Save execution history.
 
@@ -555,3 +572,4 @@ module.exports = {
     runAutomation,
     getAutomationHistory
 };
+
