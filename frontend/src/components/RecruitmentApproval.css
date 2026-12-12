@@ -1,0 +1,76 @@
+.recruitment-panel {
+    margin: 24px 0;
+    padding: 24px;
+    border: 1px solid #e2e8f0;
+    border-radius: 14px;
+    background: #ffffff;
+    color: #1e293b;
+}
+
+.recruitment-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    flex-wrap: wrap;
+    margin-bottom: 20px;
+}
+
+.recruitment-header h2 {
+    margin: 0 0 8px;
+    font-size: 21px;
+}
+
+.recruitment-panel p {
+    color: #64748b;
+    line-height: 1.6;
+}
+
+.recruitment-empty {
+    text-align: center;
+    padding: 30px 16px;
+    border: 1px dashed #cbd5e1;
+    border-radius: 10px;
+    background: #f8fafc;
+}
+
+.recruitment-item {
+    padding: 18px;
+    margin-top: 16px;
+    border: 1px solid #e2e8f0;
+    border-radius: 10px;
+    overflow-wrap: anywhere;
+}
+
+.recruitment-evidence {
+    margin-top: 16px;
+    padding: 16px;
+    border-radius: 8px;
+    background: #f1f5f9;
+}
+
+.recruitment-panel button {
+    padding: 10px 16px;
+    border: none;
+    border-radius: 8px;
+    background: #2563eb;
+    color: white;
+    cursor: pointer;
+    font-weight: 600;
+}
+
+.recruitment-panel button:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+}
+
+.recruitment-panel a {
+    color: #2563eb;
+    text-decoration: none;
+}
+
+@media (max-width: 600px) {
+    .recruitment-panel {
+        padding: 16px;
+    }
+}

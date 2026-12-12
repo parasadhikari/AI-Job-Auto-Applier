@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-
+import RecruitmentApproval from "../components/RecruitmentApproval";
 import axios from "axios";
 
 import {
@@ -620,7 +620,7 @@ function EmailDrafts() {
             </section>
 
             
-
+<RecruitmentApproval />
         </main>
 
     );
