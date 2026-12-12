@@ -3,9 +3,8 @@ name: AI Job Automation
 on:
   workflow_dispatch:
 
-  # Enable after successful cloud pipeline testing.
-  # schedule:
-  #   - cron: "30 3 * * *"
+  schedule:
+    - cron: "30 3 * * *"
 
 permissions:
   contents: read
