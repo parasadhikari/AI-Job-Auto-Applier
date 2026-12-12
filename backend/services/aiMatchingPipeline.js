@@ -8,7 +8,6 @@ const {
     refreshAiRecommendations
 } = require("./aiRecommendationService");
 
-
 async function getRemainingQuota() {
 
     const dailyLimit = Number(
@@ -16,7 +15,8 @@ async function getRemainingQuota() {
     );
 
     if (!Number.isInteger(dailyLimit) ||
-        dailyLimit < 1
+        dailyLimit < 1 ||
+        dailyLimit > 10
     ) {
         throw new Error("Invalid AI daily limit");
     }
@@ -34,7 +34,6 @@ async function getRemainingQuota() {
     return Math.max(0, dailyLimit - used);
 }
 
-
 async function runAiMatching(
     userId = 1,
     limit = 5
@@ -47,57 +46,45 @@ async function runAiMatching(
         throw new Error("Invalid matching limit");
     }
 
-
-    // Step 1: Refresh existing recommendations.
+    const model =
+        process.env.GEMINI_MODEL ||
+        "gemini-3.5-flash-lite";
 
     const refreshResult =
         await refreshAiRecommendations(userId);
 
-
-    // Step 2: Check remaining Gemini quota.
-
     const remainingQuota =
         await getRemainingQuota();
-
 
     if (remainingQuota === 0) {
 
         return {
-
             selected: 0,
-
             processed: 0,
-
             failed: 0,
-
+            cached: 0,
             quota_exhausted: true,
-
             remaining_quota: 0,
-
             recommendation_refresh: refreshResult,
-
             results: [],
-
-            message: "Daily AI quota exhausted. Existing recommendations refreshed successfully."
-
+            message: "Daily AI quota exhausted."
         };
     }
-
 
     const safeLimit = Math.min(
         limit,
         remainingQuota
     );
 
-
-    // Step 3: Select jobs without AI analysis.
+    // Select both new and expired matches.
 
     const [jobs] = await db.execute(
         `SELECT
             j.id,
             j.title,
             j.company,
-            f.filter_status
+            f.filter_status,
+            a.id AS existing_match_id
 
          FROM jobs j
 
@@ -108,13 +95,26 @@ async function runAiMatching(
             ON a.job_id = j.id
             AND a.user_id = f.user_id
 
+         LEFT JOIN applications ap
+            ON ap.job_id = j.id
+            AND ap.user_id = f.user_id
+
          WHERE f.user_id = ?
 
             AND f.filter_status IN (
                 'Matched', 'Review'
             )
 
-            AND a.id IS NULL
+            AND ap.id IS NULL
+
+            AND (
+                a.id IS NULL
+                OR a.matched_at IS NULL
+                OR a.matched_at <
+                    UTC_TIMESTAMP() - INTERVAL 24 HOUR
+                OR a.matched_at > UTC_TIMESTAMP()
+                OR a.model_name <> ?
+            )
 
             AND (
                 j.is_active IS NULL
@@ -133,6 +133,8 @@ async function runAiMatching(
                 WHEN j.is_active = 1
                     AND j.availability_verified_at >=
                         UTC_TIMESTAMP() - INTERVAL 12 HOUR
+                    AND j.availability_verified_at <=
+                        UTC_TIMESTAMP()
                 THEN 0
                 ELSE 1
             END,
@@ -144,20 +146,25 @@ async function runAiMatching(
                 ELSE 0
             END,
 
-            j.last_seen_at DESC
+            CASE
+                WHEN a.id IS NULL THEN 0
+                ELSE 1
+            END,
 
-         LIMIT ?`,
+            a.matched_at ASC,
 
-        [userId, safeLimit]
+            j.last_seen_at DESC,
+
+            j.id DESC
+
+         LIMIT ${safeLimit}`, [userId, model]
     );
-
 
     const results = [];
 
     let failed = 0;
-
-
-    // Step 4: Analyze new jobs.
+    let cached = 0;
+    let processed = 0;
 
     for (const job of jobs) {
 
@@ -171,7 +178,9 @@ async function runAiMatching(
             }
 
             console.log(
-                "Analyzing:",
+                job.existing_match_id ?
+                "Renewing AI match:" :
+                "Analyzing new job:",
                 job.title,
                 "|",
                 job.company
@@ -184,21 +193,24 @@ async function runAiMatching(
 
             results.push(result);
 
+            if (result.cached) {
+                cached++;
+            } else {
+                processed++;
+            }
+
         } catch (error) {
 
             failed++;
 
             console.error(
                 "Matching failed:",
-                error.message
+                error.code || error.name
             );
 
             break;
         }
     }
-
-
-    // Step 5: Refresh recommendations again.
 
     const finalRefresh =
         await refreshAiRecommendations(userId);
@@ -206,26 +218,17 @@ async function runAiMatching(
     const finalQuota =
         await getRemainingQuota();
 
-
     return {
-
         selected: jobs.length,
-
-        processed: results.length,
-
+        processed: processed,
         failed: failed,
-
+        cached: cached,
         quota_exhausted: finalQuota === 0,
-
         remaining_quota: finalQuota,
-
         recommendation_refresh: finalRefresh,
-
         results: results
-
     };
 }
-
 
 module.exports = {
     runAiMatching,

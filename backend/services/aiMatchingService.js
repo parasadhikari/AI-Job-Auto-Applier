@@ -16,10 +16,6 @@ const MODEL =
     process.env.GEMINI_MODEL ||
     "gemini-3.5-flash-lite";
 
-
-// Extract technical skills locally.
-// Do not send the complete resume to Gemini.
-
 function prepareCandidate(candidate) {
 
     const knownSkills = [
@@ -37,8 +33,8 @@ function prepareCandidate(candidate) {
     ];
 
     const text = (
-        candidate.skills + " " +
-        candidate.resume_text
+        (candidate.skills || "") + " " +
+        (candidate.resume_text || "")
     ).toLowerCase();
 
     const skills = knownSkills.filter(skill => {
@@ -67,9 +63,6 @@ function prepareCandidate(candidate) {
     };
 }
 
-
-// Remove common contact details from job text.
-
 function cleanJobText(value) {
 
     return String(value || "")
@@ -88,17 +81,16 @@ function cleanJobText(value) {
         .slice(0, 8000);
 }
 
-
-// Reserve an API request before calling Gemini.
-// Persistent limit shared across local processes.
-
 async function reserveRequest() {
 
     const limit = Number(
         process.env.AI_DAILY_MATCH_LIMIT || 10
     );
 
-    if (!Number.isInteger(limit) || limit < 1) {
+    if (!Number.isInteger(limit) ||
+        limit < 1 ||
+        limit > 10
+    ) {
         throw new Error("Invalid AI daily limit");
     }
 
@@ -125,7 +117,7 @@ async function reserveRequest() {
              FOR UPDATE`, [today]
         );
 
-        if (rows[0].requests_used >= limit) {
+        if (Number(rows[0].requests_used) >= limit) {
             throw new Error(
                 "Daily AI matching limit reached"
             );
@@ -151,9 +143,6 @@ async function reserveRequest() {
     }
 }
 
-
-// Validate Gemini response.
-
 function validateMatch(result) {
 
     if (!result || typeof result !== "object") {
@@ -178,7 +167,9 @@ function validateMatch(result) {
 
     const validSkills = value =>
         Array.isArray(value) &&
-        value.every(item => typeof item === "string");
+        value.every(
+            item => typeof item === "string"
+        );
 
     if (!validSkills(result.matching_skills) ||
         !validSkills(result.missing_skills)
@@ -195,18 +186,27 @@ function validateMatch(result) {
     return result;
 }
 
-
-// Analyze one job.
-
 async function matchJob(userId, jobId) {
 
     const [rows] = await db.execute(
         `SELECT
             j.*,
-            f.filter_status
+            f.filter_status,
+
+            CASE
+                WHEN j.availability_verified_at >=
+                    UTC_TIMESTAMP() - INTERVAL 12 HOUR
+                AND j.availability_verified_at <=
+                    UTC_TIMESTAMP()
+                THEN 1
+                ELSE 0
+            END AS availability_fresh
+
          FROM jobs j
+
          JOIN job_filter_results f
             ON j.id = f.job_id
+
          WHERE j.id = ?
             AND f.user_id = ?`, [jobId, userId]
     );
@@ -227,23 +227,42 @@ async function matchJob(userId, jobId) {
         throw new Error("Job is inactive");
     }
 
-
-    // Avoid repeated AI calls for saved matches.
+    // Reuse only fresh AI matches.
 
     const [existing] = await db.execute(
         `SELECT *
          FROM job_ai_matches
          WHERE user_id = ?
-            AND job_id = ?`, [userId, jobId]
+            AND job_id = ?
+            AND model_name = ?
+            AND matched_at >=
+                UTC_TIMESTAMP() - INTERVAL 24 HOUR
+            AND matched_at <= UTC_TIMESTAMP()`, [userId, jobId, MODEL]
     );
 
     if (existing.length > 0) {
+
         return {
             cached: true,
             match: existing[0]
         };
     }
 
+    // Do not reanalyze previously submitted jobs.
+
+    const [applications] = await db.execute(
+        `SELECT id
+         FROM applications
+         WHERE user_id = ?
+            AND job_id = ?
+         LIMIT 1`, [userId, jobId]
+    );
+
+    if (applications.length > 0) {
+        throw new Error(
+            "Job already has an application record"
+        );
+    }
 
     const candidate = prepareCandidate(
         await getCandidateProfile(userId)
@@ -258,7 +277,6 @@ async function matchJob(userId, jobId) {
         job_type: job.job_type,
         description: cleanJobText(job.description)
     };
-
 
     const prompt = `
 Evaluate this job for an entry-level
@@ -324,9 +342,6 @@ High, Medium, Low.
         JSON.parse(response.text)
     );
 
-
-    // Enforce conservative recommendations locally.
-
     if (!job.description) {
         result.confidence = "Low";
     }
@@ -341,14 +356,15 @@ High, Medium, Low.
         result.match_score >= 75 &&
         result.confidence === "High" &&
         job.filter_status === "Matched" &&
-        job.is_active === 1
+        job.is_active === 1 &&
+        Number(job.availability_fresh) === 1
     ) {
 
         recommendation = "Recommended";
     }
 
-
-    // Save validated results.
+    // Preserve existing rows and renew timestamps
+    // only after successful AI analysis.
 
     await db.execute(
         `INSERT INTO job_ai_matches (
@@ -360,9 +376,13 @@ High, Medium, Low.
             missing_skills,
             recommendation,
             confidence,
-            model_name
+            model_name,
+            matched_at
         )
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+        VALUES (
+            ?, ?, ?, ?, ?, ?, ?, ?, ?,
+            UTC_TIMESTAMP()
+        )
         ON DUPLICATE KEY UPDATE
             match_score = VALUES(match_score),
             match_reason = VALUES(match_reason),
@@ -370,7 +390,8 @@ High, Medium, Low.
             missing_skills = VALUES(missing_skills),
             recommendation = VALUES(recommendation),
             confidence = VALUES(confidence),
-            model_name = VALUES(model_name)`, [
+            model_name = VALUES(model_name),
+            matched_at = UTC_TIMESTAMP()`, [
             userId,
             jobId,
             result.match_score,

@@ -11,6 +11,7 @@ async function runHybridMatching(
     aiLimit = 5,
     localLimit = 100
 ) {
+
     let aiResult = null;
     let aiError = null;
 
@@ -18,20 +19,26 @@ async function runHybridMatching(
     let localError = null;
 
     try {
+
         aiResult = await runAiMatching(
             userId,
             aiLimit
         );
+
     } catch (error) {
+
         aiError = "AI matching failed";
     }
 
     try {
+
         localResult = await runAndSaveLocalMatching(
             userId,
             localLimit
         );
+
     } catch (error) {
+
         localError = "Local matching failed";
     }
 
@@ -41,12 +48,6 @@ async function runHybridMatching(
     const aiFailed = aiResult ?
         Number(aiResult.failed || 0) : 0;
 
-    const locallyScreened = localResult ?
-        Number(localResult.jobs_screened || 0) : 0;
-
-    const localMatchesSaved = localResult ?
-        Number(localResult.jobs_saved || 0) : 0;
-
     return {
         success: aiError === null &&
             localError === null &&
@@ -55,7 +56,6 @@ async function runHybridMatching(
             localResult.success !== false,
 
         ai_matching: aiResult,
-
         ai_error: aiError,
 
         local_matching: localResult || {
@@ -67,16 +67,15 @@ async function runHybridMatching(
         local_error: localError,
 
         summary: {
-            ai_analyzed: Math.max(
-                0,
-                aiProcessed - aiFailed
-            ),
+            ai_analyzed: aiProcessed,
 
             ai_failed: aiFailed,
 
-            locally_screened: locallyScreened,
+            locally_screened: localResult ?
+                Number(localResult.jobs_screened || 0) : 0,
 
-            local_matches_saved: localMatchesSaved,
+            local_matches_saved: localResult ?
+                Number(localResult.jobs_saved || 0) : 0,
 
             local_api_cost: 0,
 

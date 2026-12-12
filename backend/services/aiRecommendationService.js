@@ -1,7 +1,10 @@
 const db = require("../config/db");
 
-
 async function refreshAiRecommendations(userId = 1) {
+
+    const model =
+        process.env.GEMINI_MODEL ||
+        "gemini-3.5-flash-lite";
 
     const [result] = await db.execute(
         `UPDATE job_ai_matches a
@@ -17,7 +20,18 @@ async function refreshAiRecommendations(userId = 1) {
 
             WHEN j.is_active = 0
                 OR f.filter_status = 'Rejected'
-                OR a.match_score < 50
+
+            THEN 'Not Recommended'
+
+            WHEN a.matched_at IS NULL
+                OR a.matched_at <
+                    UTC_TIMESTAMP() - INTERVAL 24 HOUR
+                OR a.matched_at > UTC_TIMESTAMP()
+                OR a.model_name <> ?
+
+            THEN 'Review'
+
+            WHEN a.match_score < 50
 
             THEN 'Not Recommended'
 
@@ -27,6 +41,8 @@ async function refreshAiRecommendations(userId = 1) {
                 AND j.is_active = 1
                 AND j.availability_verified_at >=
                     UTC_TIMESTAMP() - INTERVAL 12 HOUR
+                AND j.availability_verified_at <=
+                    UTC_TIMESTAMP()
 
             THEN 'Recommended'
 
@@ -34,11 +50,8 @@ async function refreshAiRecommendations(userId = 1) {
 
          END
 
-         WHERE a.user_id = ?`,
-
-        [userId]
+         WHERE a.user_id = ?`, [model, userId]
     );
-
 
     const [rows] = await db.execute(
         `SELECT
@@ -49,25 +62,16 @@ async function refreshAiRecommendations(userId = 1) {
 
          WHERE user_id = ?
 
-         GROUP BY recommendation`,
-
-        [userId]
+         GROUP BY recommendation`, [userId]
     );
 
-
     return {
-
         success: true,
-
         affected_rows: result.affectedRows,
-
         gemini_requests_used: 0,
-
         recommendations: rows
-
     };
 }
-
 
 module.exports = {
     refreshAiRecommendations
