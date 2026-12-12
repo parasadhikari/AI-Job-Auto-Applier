@@ -1,27 +1,23 @@
 require("dotenv").config();
 
+process.env.EMAIL_SEND_ENABLED = "false";
+process.env.PORTAL_AUTOMATION_ENABLED = "false";
+process.env.PORTAL_DRY_RUN = "true";
+
 const db = require("./config/db");
 
 const {
     runAutomation
 } = require("./services/automationPipelineService");
 
-
 async function main() {
-
-    // Force live sending off during testing.
-
-    process.env.EMAIL_SEND_ENABLED = "false";
-
     const triggerType =
         process.argv.includes("--scheduled") ?
         "Scheduled" :
         "Manual";
 
     try {
-
         console.log("==============================");
-
         console.log("AI JOB AUTO APPLIER");
 
         console.log(
@@ -31,12 +27,17 @@ async function main() {
             })
         );
 
+        console.log(
+            "Database mode:",
+            process.env.DB_MODE || "local"
+        );
+
         console.log("Trigger:", triggerType);
 
         console.log("Live sending: DISABLED");
+        console.log("Portal submission: DISABLED");
 
         console.log("==============================");
-
 
         const result = await runAutomation(
             1,
@@ -51,20 +52,28 @@ async function main() {
             process.exitCode = 1;
         }
 
-    } catch (error) {
+        if (Number(result.emails_sent || 0) > 0) {
+            console.error(
+                "Unexpected email submission detected"
+            );
 
+            process.exitCode = 1;
+        }
+
+    } catch (error) {
         console.error(
             "Automation runner failed:",
-            error.message
+            error.code || error.name || "Unknown error"
         );
 
         process.exitCode = 1;
 
     } finally {
-
         await db.end();
     }
 }
 
-
-main();
+main().catch(function() {
+    console.error("Automation shutdown failed");
+    process.exitCode = 1;
+});

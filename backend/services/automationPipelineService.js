@@ -37,19 +37,12 @@ const {
     reconcileApplications
 } = require("./applicationRecoveryService");
 
-const {
-    runAutomaticApplications
-} = require("./automaticApplicationService");
-
-
 let running = false;
-
 
 async function runAutomation(
     userId = 1,
     triggerType = "Manual"
 ) {
-
     if (running) {
         return {
             success: false,
@@ -72,15 +65,35 @@ async function runAutomation(
         recruitment_invitations: 0,
         emails_generated: 0,
         emails_sent: 0,
-        applications_recovered: 0
+        applications_recovered: 0,
+        applications_unresolved: 0,
+        quota_exhausted: false,
+        live_sending_enabled: false
     };
 
-    try {
+    async function runStage(name, callback) {
+        console.log("START:", name);
 
+        try {
+            await callback();
+
+            console.log("FINISHED:", name);
+
+        } catch (error) {
+            errors.push(name + " failed");
+
+            console.error(
+                "FAILED:",
+                name,
+                error.code || error.name || "Unknown error"
+            );
+        }
+    }
+
+    try {
         lock = await acquireAutomationLock(userId);
 
         if (!lock) {
-
             return {
                 success: false,
                 message: "Another automation is running"
@@ -91,14 +104,15 @@ async function runAutomation(
             await getAutomationSettings(userId);
 
         if (!settings) {
-            throw new Error("Automation settings missing");
+            throw new Error(
+                "Automation settings missing"
+            );
         }
 
         if (
             triggerType === "Scheduled" &&
             !settings.automation_enabled
         ) {
-
             return {
                 success: true,
                 skipped: true,
@@ -111,283 +125,312 @@ async function runAutomation(
                 user_id,
                 trigger_type,
                 status
-             )
-             VALUES (?, ?, 'Running')`,
-
-            [userId, triggerType]
+            )
+            VALUES (?, ?, 'Running')`, [userId, triggerType]
         );
 
         runId = run.insertId;
 
         console.log("Automation started:", runId);
 
-
-        // 1. Recover uncertain submissions.
-
-        try {
-
-            const recovery =
-                await reconcileApplications(userId, 20);
-
-            summary.applications_recovered =
-                recovery.recovered;
-
-            if (recovery.failed > 0) {
-                errors.push("Application recovery incomplete");
-            }
-
-        } catch (error) {
-
-            errors.push("Application recovery failed");
-        }
-
-
-        // 2. Discover and filter jobs.
-
-        try {
-
-            await runAndSaveJobPipeline(userId);
-
-            const [rows] = await db.execute(
-                `SELECT COUNT(*) AS total
-                 FROM jobs j
-
-                 JOIN job_filter_results f
-                    ON f.job_id = j.id
-
-                 JOIN automation_runs r
-                    ON r.id = ?
-
-                 WHERE f.user_id = ?
-                    AND j.last_seen_at >= r.started_at`,
-
-                [runId, userId]
-            );
-
-            summary.jobs_discovered =
-                Number(rows[0].total);
-
-        } catch (error) {
-
-            errors.push("Job discovery failed");
-        }
-
-
-        // 3. Verify active vacancies.
-
-        try {
-
-            const verification =
-                await verifyJobAvailability(userId, 100);
-
-            summary.vacancies_verified =
-                verification.active;
-
-            if (verification.failed > 0) {
-                errors.push("Vacancy verification incomplete");
-            }
-
-        } catch (error) {
-
-            errors.push("Vacancy verification failed");
-        }
-
-
-        // 4. Review recruitment email evidence.
-
-        try {
-
-            const recruitment =
-                await reviewRecruitmentRecipients(
-                    userId,
-                    100
-                );
-
-            summary.recruitment_invitations =
-                recruitment.explicit_invitations;
-
-            if (recruitment.failed > 0) {
-                errors.push("Recruitment verification incomplete");
-            }
-
-        } catch (error) {
-
-            errors.push("Recruitment verification failed");
-        }
-
-
-        // 5. Run Gemini and local matching.
-
-        try {
-
-            const matching =
-                await runHybridMatching(
-                    userId,
-                    10,
-                    500
-                );
-
-            summary.jobs_analyzed =
-                matching.ai_matching ?
-                Math.max(
-                    0,
-                    Number(matching.ai_matching.processed || 0) -
-                    Number(matching.ai_matching.failed || 0)
-                ) :
-                0;
-
-            summary.jobs_locally_screened =
-                matching.local_matching.jobs_screened;
-
-            if (!matching.success) {
-                errors.push("Hybrid matching incomplete");
-            }
-
-        } catch (error) {
-
-            errors.push("Hybrid matching failed");
-        }
-
-
-        // 6. Generate application drafts.
-
-        try {
-
-            const limit = Math.min(
-                20,
-                Number(settings.daily_application_limit)
-            );
-
-            if (!Number.isInteger(limit) ||
-                limit < 1
-            ) {
-                throw new Error("Invalid draft limit");
-            }
-
-            const [jobs] = await db.execute(
-                `SELECT
-                    j.id,
-                    a.match_score
-
-                 FROM jobs j
-
-                 JOIN job_ai_matches a
-                    ON a.job_id = j.id
-
-                 JOIN job_filter_results f
-                    ON f.job_id = j.id
-                    AND f.user_id = a.user_id
-
-                 LEFT JOIN application_email_drafts d
-                    ON d.job_id = j.id
-                    AND d.user_id = a.user_id
-
-                 LEFT JOIN applications ap
-                    ON ap.job_id = j.id
-                    AND ap.user_id = a.user_id
-
-                 WHERE a.user_id = ?
-                    AND a.match_score >= ?
-                    AND a.recommendation = 'Recommended'
-                    AND a.confidence = 'High'
-                    AND f.filter_status = 'Matched'
-                    AND j.is_active = 1
-
-                    AND j.availability_verified_at >=
-                        UTC_TIMESTAMP() - INTERVAL 12 HOUR
-
-                    AND j.availability_verified_at <=
-                        UTC_TIMESTAMP()
-
-                    AND d.id IS NULL
-                    AND ap.id IS NULL
-
-                 ORDER BY a.match_score DESC
-
-                 LIMIT ?`,
-
-                [
-                    userId,
-                    settings.minimum_match_score,
-                    limit
-                ]
-            );
-
-            for (const job of jobs) {
-
-                try {
-
-                    const result =
-                        await generateApplicationEmail(
-                            userId,
-                            job.id,
-                            "Template"
-                        );
-
-                    if (!result.cached) {
-                        summary.emails_generated++;
-                    }
-
-                } catch (error) {
-
+        // 1. Recover uncertain applications.
+
+        await runStage(
+            "Application recovery",
+            async function() {
+                const recovery =
+                    await reconcileApplications(
+                        userId,
+                        20
+                    );
+
+                summary.applications_recovered =
+                    Number(recovery.recovered || 0);
+
+                summary.applications_unresolved =
+                    Number(recovery.unresolved || 0);
+
+                if (Number(recovery.failed || 0) > 0) {
                     errors.push(
-                        "Draft generation failed for job " +
-                        job.id
+                        "Application recovery incomplete"
+                    );
+                }
+
+                if (summary.applications_unresolved > 0) {
+                    errors.push(
+                        "Unresolved applications require review"
                     );
                 }
             }
+        );
 
-        } catch (error) {
+        // 2. Discover and filter jobs.
 
-            errors.push("Draft generation stage failed");
-        }
+        await runStage(
+            "Job discovery",
+            async function() {
+                const result =
+                    await runAndSaveJobPipeline(userId);
 
+                if (result && result.success === false) {
+                    errors.push(
+                        "Job discovery incomplete"
+                    );
+                }
+
+                const [rows] = await db.execute(
+                    `SELECT COUNT(*) AS total
+                     FROM jobs j
+
+                     JOIN job_filter_results f
+                        ON f.job_id = j.id
+
+                     JOIN automation_runs r
+                        ON r.id = ?
+
+                     WHERE f.user_id = ?
+                        AND j.last_seen_at >= r.started_at`, [runId, userId]
+                );
+
+                summary.jobs_discovered =
+                    Number(rows[0].total || 0);
+            }
+        );
+
+        // 3. Verify vacancies.
+
+        await runStage(
+            "Vacancy verification",
+            async function() {
+                const result =
+                    await verifyJobAvailability(
+                        userId,
+                        100
+                    );
+
+                summary.vacancies_verified =
+                    Number(result.active || 0);
+
+                if (
+                    result.success === false ||
+                    Number(result.failed || 0) > 0
+                ) {
+                    errors.push(
+                        "Vacancy verification incomplete"
+                    );
+                }
+            }
+        );
+
+        // 4. Verify recruitment invitations.
+
+        await runStage(
+            "Recruitment verification",
+            async function() {
+                const result =
+                    await reviewRecruitmentRecipients(
+                        userId,
+                        100
+                    );
+
+                summary.recruitment_invitations =
+                    Number(
+                        result.explicit_invitations || 0
+                    );
+
+                if (
+                    result.success === false ||
+                    Number(result.failed || 0) > 0
+                ) {
+                    errors.push(
+                        "Recruitment verification incomplete"
+                    );
+                }
+            }
+        );
+
+        // 5. Run AI and local matching.
+
+        await runStage(
+            "Hybrid matching",
+            async function() {
+                const result =
+                    await runHybridMatching(
+                        userId,
+                        10,
+                        500
+                    );
+
+                summary.jobs_analyzed =
+                    Number(
+                        result.summary.ai_analyzed || 0
+                    );
+
+                summary.jobs_locally_screened =
+                    Number(
+                        result.summary.locally_screened || 0
+                    );
+
+                summary.quota_exhausted =
+                    Boolean(
+                        result.summary.quota_exhausted
+                    );
+
+                if (!result.success) {
+                    errors.push(
+                        "Hybrid matching incomplete"
+                    );
+                }
+
+                console.log(
+                    "AI analyzed:",
+                    summary.jobs_analyzed
+                );
+
+                console.log(
+                    "Locally screened:",
+                    summary.jobs_locally_screened
+                );
+            }
+        );
+
+        // 6. Generate application drafts.
+
+        await runStage(
+            "Draft generation",
+            async function() {
+                const limit = Math.min(
+                    20,
+                    Number(
+                        settings.daily_application_limit
+                    )
+                );
+
+                const minimumScore = Number(
+                    settings.minimum_match_score
+                );
+
+                if (!Number.isInteger(limit) ||
+                    limit < 1
+                ) {
+                    throw new Error(
+                        "Invalid draft limit"
+                    );
+                }
+
+                if (!Number.isFinite(minimumScore) ||
+                    minimumScore < 75 ||
+                    minimumScore > 100
+                ) {
+                    throw new Error(
+                        "Invalid minimum match score"
+                    );
+                }
+
+                const [jobs] = await db.execute(
+                    `SELECT
+                        j.id,
+                        a.match_score
+
+                     FROM jobs j
+
+                     JOIN job_ai_matches a
+                        ON a.job_id = j.id
+
+                     JOIN job_filter_results f
+                        ON f.job_id = j.id
+                        AND f.user_id = a.user_id
+
+                     LEFT JOIN application_email_drafts d
+                        ON d.job_id = j.id
+                        AND d.user_id = a.user_id
+
+                     LEFT JOIN applications ap
+                        ON ap.job_id = j.id
+                        AND ap.user_id = a.user_id
+
+                     WHERE a.user_id = ?
+                        AND a.match_score >= ?
+                        AND a.recommendation = 'Recommended'
+                        AND a.confidence = 'High'
+                        AND f.filter_status = 'Matched'
+                        AND j.is_active = 1
+
+                        AND a.matched_at >=
+                            UTC_TIMESTAMP() - INTERVAL 24 HOUR
+
+                        AND a.matched_at <=
+                            UTC_TIMESTAMP()
+
+                        AND j.availability_verified_at >=
+                            UTC_TIMESTAMP() - INTERVAL 12 HOUR
+
+                        AND j.availability_verified_at <=
+                            UTC_TIMESTAMP()
+
+                        AND d.id IS NULL
+                        AND ap.id IS NULL
+
+                     ORDER BY a.match_score DESC
+
+                     LIMIT ${limit}`, [
+                        userId,
+                        minimumScore
+                    ]
+                );
+
+                for (const job of jobs) {
+                    try {
+                        const result =
+                            await generateApplicationEmail(
+                                userId,
+                                job.id,
+                                "Template"
+                            );
+
+                        if (
+                            result &&
+                            result.success !== false &&
+                            !result.cached
+                        ) {
+                            summary.emails_generated++;
+                        } else if (!result ||
+                            result.success === false
+                        ) {
+                            errors.push(
+                                "Draft generation failed for job " +
+                                job.id
+                            );
+                        }
+
+                    } catch (error) {
+                        errors.push(
+                            "Draft generation failed for job " +
+                            job.id
+                        );
+                    }
+                }
+            }
+        );
 
         // 7. Synchronize draft recipients.
 
-        try {
-
-            await synchronizeDraftRecipients(userId);
-
-        } catch (error) {
-
-            errors.push("Recipient synchronization failed");
-        }
-
-
-        // 8. Automatic application stage.
-        // Keep live submission disabled until
-        // authorization and freshness checks are complete.
-
-        if (
-            errors.length === 0 &&
-            Boolean(settings.dry_run)
-        ) {
-
-            try {
-
-                const applications =
-                    await runAutomaticApplications(userId);
-
-                summary.emails_sent =
-                    applications.sent;
-
-                if (!applications.success) {
-                    errors.push("Application stage incomplete");
-                }
-
-            } catch (error) {
-
-                errors.push("Application stage failed");
+        await runStage(
+            "Recipient synchronization",
+            async function() {
+                await synchronizeDraftRecipients(
+                    userId
+                );
             }
+        );
 
-        } else if (!settings.dry_run) {
+        // 8. Live application submission disabled.
 
-            errors.push(
-                "Live automatic submission is not enabled in pipeline"
-            );
-        }
+        console.log(
+            "Automatic application submission: DISABLED"
+        );
 
+        summary.emails_sent = 0;
 
         // 9. Save execution history.
 
@@ -406,9 +449,7 @@ async function runAutomation(
                  error_message = ?,
                  completed_at = NOW()
 
-             WHERE id = ?`,
-
-            [
+             WHERE id = ?`, [
                 status,
                 summary.jobs_discovered,
                 summary.jobs_analyzed,
@@ -424,12 +465,13 @@ async function runAutomation(
         await db.execute(
             `UPDATE automation_settings
              SET last_run_at = NOW()
-             WHERE user_id = ?`,
-
-            [userId]
+             WHERE user_id = ?`, [userId]
         );
 
-        console.log("Automation finished:", summary);
+        console.log(
+            "Automation finished:",
+            status
+        );
 
         return {
             success: errors.length === 0,
@@ -440,23 +482,28 @@ async function runAutomation(
         };
 
     } catch (error) {
-
         if (runId) {
-
-            await db.execute(
-                `UPDATE automation_runs
-                 SET status = 'Failed',
-                     error_message = ?,
-                     completed_at = NOW()
-                 WHERE id = ?`,
-
-                ["Automation execution failed", runId]
-            );
+            try {
+                await db.execute(
+                    `UPDATE automation_runs
+                     SET status = 'Failed',
+                         error_message = ?,
+                         completed_at = NOW()
+                     WHERE id = ?`, [
+                        "Automation execution failed",
+                        runId
+                    ]
+                );
+            } catch (historyError) {
+                console.error(
+                    "Could not update automation history"
+                );
+            }
         }
 
         console.error(
             "Automation failed:",
-            error.message
+            error.code || error.name || "Unknown error"
         );
 
         return {
@@ -466,36 +513,27 @@ async function runAutomation(
         };
 
     } finally {
-
         try {
-
             if (lock) {
                 await releaseAutomationLock(lock);
             }
-
         } finally {
-
             running = false;
         }
     }
 }
 
-
 async function getAutomationHistory(userId = 1) {
-
     const [rows] = await db.execute(
         `SELECT *
          FROM automation_runs
          WHERE user_id = ?
          ORDER BY started_at DESC, id DESC
-         LIMIT 30`,
-
-        [userId]
+         LIMIT 30`, [userId]
     );
 
     return rows;
 }
-
 
 module.exports = {
     runAutomation,
