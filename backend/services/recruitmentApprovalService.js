@@ -167,29 +167,42 @@ async function reviewRecruitmentRecipients(
 
             summary.checked++;
 
-            // Store evidence for review.
-            // Regex matching alone cannot authorize sending.
-
-            await db.execute(
-                `UPDATE jobs
-                 SET
-                    hr_email = NULL,
-                    email_application_allowed = FALSE,
-                    email_verified_at = NULL,
-                    email_verification_url = ?,
-                    email_verification_evidence = ?
-                 WHERE id = ?
-                    AND job_url = ?`,
-
-                [
-                    invitation ? job.job_url : null,
-                    invitation ?
-                    JSON.stringify([invitation]) :
-                    null,
-                    job.id,
-                    job.job_url
-                ]
-            );
+            // Preserve only an existing approval with identical evidence.
+            const evidence = invitation ? JSON.stringify([invitation]) : null;
+            const connection = await db.getConnection();
+            try {
+                await connection.beginTransaction();
+                const [rows] = await connection.execute(
+                    `SELECT hr_email, email_application_allowed,
+                        email_verification_url, email_verification_evidence,
+                        is_active, (availability_verified_at BETWEEN
+                        UTC_TIMESTAMP() - INTERVAL 12 HOUR AND UTC_TIMESTAMP()) AS fresh
+                     FROM jobs WHERE id = ? AND job_url = ? FOR UPDATE`,
+                    [job.id, job.job_url]
+                );
+                const old = rows[0];
+                const preserve = Boolean(invitation && old &&
+                    Number(old.email_application_allowed) === 1 &&
+                    Number(old.is_active) === 1 && Number(old.fresh) === 1 &&
+                    old.hr_email === invitation.email &&
+                    old.email_verification_url === job.job_url &&
+                    old.email_verification_evidence === evidence);
+                await connection.execute(
+                    `UPDATE jobs SET hr_email = ?, email_application_allowed = ?,
+                        email_verified_at = CASE WHEN ? = 1 THEN UTC_TIMESTAMP() ELSE NULL END,
+                        email_verification_url = ?, email_verification_evidence = ?
+                     WHERE id = ? AND job_url = ?`,
+                    [preserve ? invitation.email : null, preserve ? 1 : 0,
+                     preserve ? 1 : 0, invitation ? job.job_url : null,
+                     evidence, job.id, job.job_url]
+                );
+                await connection.commit();
+            } catch (error) {
+                await connection.rollback();
+                throw error;
+            } finally {
+                connection.release();
+            }
 
             if (invitation) {
 

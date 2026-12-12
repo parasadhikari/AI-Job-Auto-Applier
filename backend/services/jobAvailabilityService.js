@@ -185,6 +185,7 @@ async function verifyJobAvailability(
                 j.availability_verified_at IS NULL
                 OR j.availability_verified_at <
                     UTC_TIMESTAMP() - INTERVAL 12 HOUR
+                OR j.availability_verified_at > UTC_TIMESTAMP()
             )
          ORDER BY
             j.availability_verified_at ASC,
@@ -251,9 +252,9 @@ async function verifyJobAvailability(
                             WHEN ? = 1 THEN UTC_TIMESTAMP()
                             ELSE NULL
                         END,
-                    email_application_allowed = FALSE,
-                    email_verified_at = NULL
-                 WHERE id = ?`, [active, active, job.id]
+                    email_application_allowed = CASE WHEN ? = 1 THEN email_application_allowed ELSE FALSE END,
+                    email_verified_at = CASE WHEN ? = 1 THEN email_verified_at ELSE NULL END
+                 WHERE id = ? AND job_url = ?`, [active, active, active, active, job.id, job.job_url]
             );
 
             summary.checked++;

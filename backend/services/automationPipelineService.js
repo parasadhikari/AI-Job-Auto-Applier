@@ -37,6 +37,8 @@ const {
     reconcileApplications
 } = require("./applicationRecoveryService");
 
+const { runApplicationDryRun } = require("./applicationDryRunService");
+
 let running = false;
 
 async function runAutomation(
@@ -424,7 +426,21 @@ async function runAutomation(
             }
         );
 
-        // 8. Live application submission disabled.
+        // 8. Read-only application validation.
+        await runStage("Application dry run", async function() {
+            const result = await runApplicationDryRun(userId);
+            summary.application_dry_run = {
+                checked: result.checked,
+                prepared: result.prepared,
+                blocked: result.blocked,
+                failed: result.failed
+            };
+            if (!result.success || result.emails_sent !== 0) {
+                errors.push("Application dry run failed");
+            }
+        });
+
+        // Live application submission disabled.
 
         console.log(
             "Automatic application submission: DISABLED"

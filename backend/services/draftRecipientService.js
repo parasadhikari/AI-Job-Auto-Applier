@@ -37,7 +37,11 @@ async function synchronizeDraftRecipients(
                     AND d.recipient_email IS NOT NULL
 
                     AND (
-                        j.email_application_allowed != 1
+                        COALESCE(j.email_application_allowed, 0) != 1
+                        OR j.email_verification_url IS NULL
+                        OR j.email_verification_url = ''
+                        OR j.email_verification_evidence IS NULL
+                        OR j.email_verification_evidence = ''
                         OR j.hr_email IS NULL
                         OR j.email_verified_at IS NULL
                         OR j.email_verified_at <
@@ -83,7 +87,9 @@ async function synchronizeDraftRecipients(
                     AND j.email_application_allowed = 1
                     AND j.hr_email IS NOT NULL
                     AND j.email_verification_url IS NOT NULL
+                    AND j.email_verification_url != ''
                     AND j.email_verification_evidence IS NOT NULL
+                    AND j.email_verification_evidence != ''
 
                     AND j.email_verified_at >=
                         UTC_TIMESTAMP() - INTERVAL 12 HOUR
@@ -101,7 +107,7 @@ async function synchronizeDraftRecipients(
 
                     AND (
                         d.recipient_email IS NULL
-                        OR d.recipient_email != j.hr_email
+                        OR BINARY d.recipient_email != BINARY j.hr_email
                     )`,
 
             [userId]
