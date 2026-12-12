@@ -1,0 +1,314 @@
+name: AI Job Automation
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ai-job-automation
+  cancel-in-progress: false
+
+jobs:
+  automation:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    defaults:
+      run:
+        working-directory: backend
+
+    env:
+      NODE_ENV: production
+      DB_MODE: cloud
+
+      CLOUD_DB_HOST: ${{ secrets.CLOUD_DB_HOST }}
+      CLOUD_DB_PORT: ${{ secrets.CLOUD_DB_PORT }}
+      CLOUD_DB_USER: ${{ secrets.CLOUD_DB_USER }}
+      CLOUD_DB_PASSWORD: ${{ secrets.CLOUD_DB_PASSWORD }}
+      CLOUD_DB_NAME: ${{ secrets.CLOUD_DB_NAME }}
+      CLOUD_DB_CA_BASE64: ${{ secrets.CLOUD_DB_CA_BASE64 }}
+
+      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+      GEMINI_MODEL: ${{ secrets.GEMINI_MODEL }}
+
+      AI_DAILY_MATCH_LIMIT: "10"
+      EMAIL_DAILY_SEND_LIMIT: "20"
+      EMAIL_SEND_ENABLED: "false"
+
+      PORTAL_AUTOMATION_ENABLED: "false"
+      PORTAL_DRY_RUN: "true"
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Verify environment variables
+        run: |
+          node <<'NODE'
+          const required = [
+            "CLOUD_DB_HOST",
+            "CLOUD_DB_PORT",
+            "CLOUD_DB_USER",
+            "CLOUD_DB_PASSWORD",
+            "CLOUD_DB_NAME",
+            "CLOUD_DB_CA_BASE64",
+            "GEMINI_API_KEY",
+            "GEMINI_MODEL"
+          ];
+
+          for (const key of required) {
+            if (!process.env[key]) {
+              throw new Error("Missing secret: " + key);
+            }
+
+            console.log("PASS:", key);
+          }
+          NODE
+
+      - name: Restore Gmail credentials
+        env:
+          GMAIL_CREDENTIALS_JSON: ${{ secrets.GMAIL_CREDENTIALS_JSON }}
+          GMAIL_TOKEN_JSON: ${{ secrets.GMAIL_TOKEN_JSON }}
+        run: |
+          umask 077
+
+          node <<'NODE'
+          const fs = require("fs");
+
+          const credentials = JSON.parse(
+            process.env.GMAIL_CREDENTIALS_JSON
+          );
+
+          const token = JSON.parse(
+            process.env.GMAIL_TOKEN_JSON
+          );
+
+          const client = credentials.installed || credentials.web;
+
+          if (!client || !client.client_id || !client.client_secret) {
+            throw new Error("Invalid Gmail credentials");
+          }
+
+          if (!token.refresh_token) {
+            throw new Error("Missing Gmail refresh token");
+          }
+
+          fs.writeFileSync(
+            "credentials.json",
+            JSON.stringify(credentials),
+            { mode: 0o600 }
+          );
+
+          fs.writeFileSync(
+            "token.json",
+            JSON.stringify(token),
+            { mode: 0o600 }
+          );
+
+          console.log("PASS: Gmail credential files restored");
+          NODE
+
+      - name: Reconstruct and verify resume
+        env:
+          RESUME_PART_1: ${{ secrets.RESUME_PART_1 }}
+          RESUME_PART_2: ${{ secrets.RESUME_PART_2 }}
+          RESUME_PART_3: ${{ secrets.RESUME_PART_3 }}
+          RESUME_PART_4: ${{ secrets.RESUME_PART_4 }}
+          RESUME_FILENAME: ${{ secrets.RESUME_FILENAME }}
+          RESUME_SHA256: ${{ secrets.RESUME_SHA256 }}
+        run: |
+          umask 077
+
+          node <<'NODE'
+          const fs = require("fs");
+          const path = require("path");
+          const crypto = require("crypto");
+
+          const parts = [
+            process.env.RESUME_PART_1,
+            process.env.RESUME_PART_2,
+            process.env.RESUME_PART_3,
+            process.env.RESUME_PART_4
+          ];
+
+          if (parts.some(part => !part)) {
+            throw new Error("Missing resume secret part");
+          }
+
+          const filename = process.env.RESUME_FILENAME;
+
+          if (!filename || !/^[a-zA-Z0-9_-]+\.pdf$/.test(filename)) {
+            throw new Error("Invalid resume filename");
+          }
+
+          const buffer = Buffer.from(parts.join(""), "base64");
+
+          if (buffer.length !== 131465) {
+            throw new Error("Resume size mismatch");
+          }
+
+          if (buffer.subarray(0, 5).toString() !== "%PDF-") {
+            throw new Error("Invalid PDF signature");
+          }
+
+          const hash = crypto
+            .createHash("sha256")
+            .update(buffer)
+            .digest("hex");
+
+          if (hash !== process.env.RESUME_SHA256.toLowerCase()) {
+            throw new Error("Resume checksum mismatch");
+          }
+
+          const directory = path.join(
+            process.cwd(),
+            "uploads",
+            "resumes"
+          );
+
+          fs.mkdirSync(directory, {
+            recursive: true,
+            mode: 0o700
+          });
+
+          fs.writeFileSync(
+            path.join(directory, filename),
+            buffer,
+            { mode: 0o600 }
+          );
+
+          console.log("PASS: Resume reconstructed");
+          console.log("PASS: PDF signature verified");
+          console.log("PASS: SHA256 checksum verified");
+          console.log("Resume size:", buffer.length, "bytes");
+          NODE
+
+      - name: Test cloud database pagination
+        timeout-minutes: 2
+        run: node testCloudPagination.js
+
+      - name: Test cloud database locking
+        timeout-minutes: 2
+        run: node testCloudDatabase.js
+
+      - name: Verify database resume reference
+        env:
+          RESUME_FILENAME: ${{ secrets.RESUME_FILENAME }}
+        run: |
+          node <<'NODE'
+          const db = require("./config/db");
+          const path = require("path");
+
+          async function verify() {
+            try {
+              const [rows] = await db.execute(
+                "SELECT resume_path FROM users WHERE id = ?",
+                [1]
+              );
+
+              if (!rows.length || !rows[0].resume_path) {
+                throw new Error("Candidate resume path missing");
+              }
+
+              const savedPath = rows[0].resume_path.replace(/\\/g, "/");
+              const filename = path.posix.basename(savedPath);
+
+              if (filename !== process.env.RESUME_FILENAME) {
+                throw new Error("Database resume filename mismatch");
+              }
+
+              if (/^[a-zA-Z]:\//.test(savedPath) || savedPath.startsWith("/")) {
+                throw new Error("Database resume path is not portable");
+              }
+
+              console.log("PASS: Database resume filename matches");
+            } finally {
+              await db.end();
+            }
+          }
+
+          verify().catch(error => {
+            console.error(error.message);
+            process.exitCode = 1;
+          });
+          NODE
+
+      - name: Test Gmail authentication
+        timeout-minutes: 2
+        run: |
+          node <<'NODE'
+          const { getGmailClient } = require("./services/gmailService");
+
+          async function test() {
+            const gmail = await getGmailClient();
+
+            await gmail.users.getProfile({
+              userId: "me"
+            });
+
+            console.log("PASS: Gmail authentication successful");
+          }
+
+          test().catch(error => {
+            console.error("Gmail authentication failed:", error.code || "Unknown error");
+            process.exitCode = 1;
+          });
+          NODE
+
+      - name: Verify Gemini API access
+        timeout-minutes: 2
+        run: |
+          node <<'NODE'
+          async function test() {
+            const model = process.env.GEMINI_MODEL.replace(/^models\//, "");
+
+            const response = await fetch(
+              "https://generativelanguage.googleapis.com/v1beta/models/" +
+              encodeURIComponent(model),
+              {
+                headers: {
+                  "x-goog-api-key": process.env.GEMINI_API_KEY
+                },
+                signal: AbortSignal.timeout(30000)
+              }
+            );
+
+            if (!response.ok) {
+              throw new Error("Gemini API HTTP status: " + response.status);
+            }
+
+            console.log("PASS: Gemini API key and model access");
+          }
+
+          test().catch(error => {
+            console.error(error.message);
+            process.exitCode = 1;
+          });
+          NODE
+
+      - name: Cloud readiness summary
+        run: |
+          echo "Cloud database tests passed"
+          echo "Resume integrity verified"
+          echo "Gmail authentication passed"
+          echo "Gemini model access verified"
+          echo "Live email sending disabled"
+          echo "Cloud infrastructure test completed"
+
+      - name: Clean private files
+        if: always()
+        run: |
+          rm -f credentials.json token.json
+          rm -rf uploads/resumes
