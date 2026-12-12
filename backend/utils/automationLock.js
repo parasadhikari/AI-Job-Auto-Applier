@@ -4,12 +4,16 @@ async function acquireAutomationLock(userId) {
 
     const connection = await db.getConnection();
 
-    const lockName = `job_applier_automation_${userId}`;
+    const lockName =
+        "job_applier_automation_" + userId;
 
     try {
 
         const [rows] = await connection.execute(
-            "SELECT GET_LOCK(?, 0) AS acquired", [lockName]
+
+            "SELECT GET_LOCK(?, 1) AS acquired",
+
+            [lockName]
         );
 
         if (Number(rows[0].acquired) !== 1) {
@@ -34,13 +38,26 @@ async function acquireAutomationLock(userId) {
 
 async function releaseAutomationLock(lock) {
 
-    if (!lock) return;
+    if (!lock) {
+        return;
+    }
 
     try {
 
+        const [rows] =
         await lock.connection.execute(
-            "SELECT RELEASE_LOCK(?)", [lock.lockName]
+
+            "SELECT RELEASE_LOCK(?) AS released",
+
+            [lock.lockName]
         );
+
+        if (Number(rows[0].released) !== 1) {
+
+            lock.connection.destroy();
+
+            return;
+        }
 
         lock.connection.release();
 
@@ -49,7 +66,7 @@ async function releaseAutomationLock(lock) {
         lock.connection.destroy();
 
         console.error(
-            "Unable to release automation lock:",
+            "Automation lock release failed:",
             error.message
         );
     }
