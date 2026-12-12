@@ -1,22 +1,25 @@
 const express = require("express");
 const cors = require("cors");
+
 require("dotenv").config();
 
-// Validate JWT secret
+const isProduction =
+    process.env.NODE_ENV === "production";
+
 if (!process.env.JWT_SECRET ||
     process.env.JWT_SECRET.length < 64
 ) {
     throw new Error("A secure JWT_SECRET is required");
 }
 
-// Security packages
 const helmet = require("helmet");
-const { rateLimit } = require("express-rate-limit");
 
-// Database
+const {
+    rateLimit
+} = require("express-rate-limit");
+
 const db = require("./config/db");
 
-// Routes
 const profileRoutes = require("./routes/profileRoutes");
 const jobRoutes = require("./routes/jobRoutes");
 const aiMatchingRoutes = require("./routes/aiMatchingRoutes");
@@ -26,25 +29,76 @@ const applicationRoutes = require("./routes/applicationRoutes");
 const automationRoutes = require("./routes/automationRoutes");
 const authRoutes = require("./routes/authRoutes");
 
-// Authentication middleware
-const authenticate = require("./middleware/authMiddleware");
+const authenticate = require(
+    "./middleware/authMiddleware"
+);
 
-// Scheduler
 const {
     startScheduler
 } = require("./services/schedulerService");
 
 const app = express();
 
-// Security middleware
+app.disable("x-powered-by");
+
+if (isProduction) {
+    app.set("trust proxy", 1);
+}
+
 app.use(helmet());
 
-// CORS
+// Allowed frontend origins
+
+const allowedOrigins = (
+        process.env.FRONTEND_URL ||
+        (isProduction ? "" : "http://localhost:5173")
+    )
+    .split(",")
+    .map(origin => origin.trim().replace(/\/+$/, ""))
+    .filter(Boolean);
+
 app.use(cors({
-    origin: "http://localhost:5173"
+
+    origin: function(origin, callback) {
+
+        if (!origin) {
+            return callback(null, true);
+        }
+
+        if (allowedOrigins.includes(origin)) {
+            return callback(null, true);
+        }
+
+        return callback(null, false);
+    },
+
+    methods: [
+        "GET",
+        "POST",
+        "PUT",
+        "PATCH",
+        "DELETE",
+        "OPTIONS"
+    ],
+
+    allowedHeaders: [
+        "Content-Type",
+        "Authorization"
+    ]
 }));
 
+// Public health endpoint
+
+app.get("/api/health", (req, res) => {
+
+    res.json({
+        success: true,
+        message: "AI Job Auto Applier backend is running!"
+    });
+});
+
 // Rate limiting
+
 app.use(
     "/api",
     rateLimit({
@@ -59,43 +113,47 @@ app.use(
     })
 );
 
-// JSON middleware
-app.use(express.json({ limit: "100kb" }));
+app.use(express.json({
+    limit: "100kb"
+}));
 
-// Public Health API
-app.get("/api/health", (req, res) => {
-    res.json({
-        success: true,
-        message: "AI Job Auto Applier backend is running!"
-    });
-});
+// Protected database test
 
-// Protected Database test API
-app.get("/api/db-test", authenticate, async(req, res) => {
-    try {
+app.get(
+    "/api/db-test",
+    authenticate,
+    async function(req, res) {
 
-        await db.query("SELECT 1");
+        try {
 
-        res.json({
-            success: true,
-            message: "MySQL database connected successfully!"
-        });
+            await db.query("SELECT 1");
 
-    } catch (error) {
+            res.json({
+                success: true,
+                message: "Database connected successfully!"
+            });
 
-        console.error(error.message);
+        } catch (error) {
 
-        res.status(500).json({
-            success: false,
-            message: "Database connection failed"
-        });
+            console.error(
+                "Database connection failed:",
+                error.code || error.name
+            );
+
+            res.status(500).json({
+                success: false,
+                message: "Database connection failed"
+            });
+        }
     }
-});
+);
 
 // Authentication routes
+
 app.use("/api/auth", authRoutes);
 
 // Protected routes
+
 app.use("/api/profile", authenticate, profileRoutes);
 
 app.use("/api/jobs", authenticate, jobRoutes);
@@ -106,14 +164,36 @@ app.use("/api/emails", authenticate, emailRoutes);
 
 app.use("/api/portal", authenticate, portalRoutes);
 
-app.use("/api/applications", authenticate, applicationRoutes);
+app.use(
+    "/api/applications",
+    authenticate,
+    applicationRoutes
+);
 
-app.use("/api/automation", authenticate, automationRoutes);
+app.use(
+    "/api/automation",
+    authenticate,
+    automationRoutes
+);
 
-// Error handling middleware
+// Unknown endpoints
+
+app.use((req, res) => {
+
+    res.status(404).json({
+        success: false,
+        message: "Endpoint not found"
+    });
+});
+
+// Error handling
+
 app.use((err, req, res, next) => {
 
-    console.error(err.message);
+    console.error(
+        "Request failed:",
+        err.code || err.name
+    );
 
     if (res.headersSent) {
         return next(err);
@@ -157,12 +237,33 @@ app.use((err, req, res, next) => {
     });
 });
 
-// Start server locally
-const PORT = process.env.PORT || 5000;
+// Server configuration
 
-app.listen(PORT, "127.0.0.1", () => {
+const PORT = Number(process.env.PORT || 5000);
 
-    console.log(`Server running on http://localhost:${PORT}`);
+const HOST = isProduction ?
+    "0.0.0.0" :
+    "127.0.0.1";
 
-    startScheduler();
+app.listen(PORT, HOST, () => {
+
+    console.log(
+        `Server running on ${HOST}:${PORT}`
+    );
+
+    console.log(
+        "Environment:",
+        process.env.NODE_ENV || "development"
+    );
+
+    if (!isProduction) {
+
+        startScheduler();
+
+    } else {
+
+        console.log(
+            "Cloud scheduling managed by GitHub Actions."
+        );
+    }
 });

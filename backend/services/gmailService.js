@@ -1,7 +1,13 @@
 const fs = require("fs").promises;
 const path = require("path");
-const { google } = require("googleapis");
-const { authenticate } = require("@google-cloud/local-auth");
+
+const {
+    google
+} = require("googleapis");
+
+const {
+    authenticate
+} = require("@google-cloud/local-auth");
 
 const SCOPES = [
     "https://www.googleapis.com/auth/gmail.readonly",
@@ -9,57 +15,91 @@ const SCOPES = [
 ];
 
 const CREDENTIALS_PATH = path.join(
-    __dirname, "../credentials.json"
+    __dirname,
+    "../credentials.json"
 );
 
 const TOKEN_PATH = path.join(
-    __dirname, "../token.json"
+    __dirname,
+    "../token.json"
 );
 
-// Shared Gmail client
 let gmailClient = null;
-
-// Prevent simultaneous client initialization
 let gmailClientPromise = null;
 
-// Load previously saved credentials
+function createOAuthClient(credentials) {
+
+    if (!credentials.client_id ||
+        !credentials.client_secret ||
+        !credentials.refresh_token
+    ) {
+        throw new Error(
+            "Invalid Gmail OAuth credentials"
+        );
+    }
+
+    const client = new google.auth.OAuth2(
+        credentials.client_id,
+        credentials.client_secret
+    );
+
+    client.setCredentials({
+        refresh_token: credentials.refresh_token
+    });
+
+    return client;
+}
 
 async function loadSavedCredentials() {
-    try {
-        const content = await fs.readFile(TOKEN_PATH, "utf8");
-        const credentials = JSON.parse(content);
 
-        const client = new google.auth.OAuth2(
-            credentials.client_id,
-            credentials.client_secret
+    // Cloud environment credentials
+
+    if (process.env.GMAIL_TOKEN_JSON) {
+
+        return createOAuthClient(
+            JSON.parse(process.env.GMAIL_TOKEN_JSON)
+        );
+    }
+
+    // Local credentials or GitHub Actions files
+
+    try {
+
+        const content = await fs.readFile(
+            TOKEN_PATH,
+            "utf8"
         );
 
-        client.setCredentials({
-            refresh_token: credentials.refresh_token
-        });
-
-        return client;
+        return createOAuthClient(
+            JSON.parse(content)
+        );
 
     } catch (error) {
+
         if (error.code === "ENOENT") {
             return null;
         }
+
         throw error;
     }
 }
 
-
-// Save credentials for future automatic access
 async function saveCredentials(client) {
+
     const content = await fs.readFile(
-        CREDENTIALS_PATH, "utf8"
+        CREDENTIALS_PATH,
+        "utf8"
     );
 
     const keys = JSON.parse(content);
+
     const key = keys.installed || keys.web;
 
     if (!client.credentials.refresh_token) {
-        throw new Error("Refresh token was not received.");
+
+        throw new Error(
+            "Refresh token was not received"
+        );
     }
 
     const payload = JSON.stringify({
@@ -69,17 +109,32 @@ async function saveCredentials(client) {
         refresh_token: client.credentials.refresh_token
     });
 
-    await fs.writeFile(TOKEN_PATH, payload, {
-        mode: 0o600
-    });
+    await fs.writeFile(
+        TOKEN_PATH,
+        payload, {
+            mode: 0o600
+        }
+    );
 }
 
-// Authorize Gmail access
 async function authorize() {
+
     let client = await loadSavedCredentials();
 
     if (client) {
         return client;
+    }
+
+    // Never launch browser authentication on cloud.
+
+    if (
+        process.env.NODE_ENV === "production" ||
+        process.env.CI === "true"
+    ) {
+
+        throw new Error(
+            "Gmail cloud credentials are missing"
+        );
     }
 
     client = await authenticate({
@@ -92,24 +147,21 @@ async function authorize() {
     return client;
 }
 
-// Initialize Gmail API
-
 async function getGmailClient() {
 
-    // Reuse an existing Gmail client
     if (gmailClient) {
         return gmailClient;
     }
 
-    // Reuse an ongoing initialization
     if (gmailClientPromise) {
         return gmailClientPromise;
     }
 
-    // Initialize Gmail client
     gmailClientPromise = (async function() {
 
-        console.log("Initializing shared Gmail client...");
+        console.log(
+            "Initializing shared Gmail client..."
+        );
 
         const auth = await authorize();
 
@@ -132,9 +184,8 @@ async function getGmailClient() {
     }
 }
 
-
-// Test Gmail connection
 async function testGmailConnection() {
+
     const gmail = await getGmailClient();
 
     const response = await gmail.users.getProfile({
@@ -148,8 +199,11 @@ async function testGmailConnection() {
     };
 }
 
+async function searchEmails(
+    query,
+    maxResults = 20
+) {
 
-async function searchEmails(query, maxResults = 20) {
     const gmail = await getGmailClient();
 
     const response = await gmail.users.messages.list({
@@ -161,8 +215,8 @@ async function searchEmails(query, maxResults = 20) {
     return response.data.messages || [];
 }
 
-
 async function getEmailById(messageId) {
+
     const gmail = await getGmailClient();
 
     const response = await gmail.users.messages.get({
@@ -175,6 +229,7 @@ async function getEmailById(messageId) {
 }
 
 function extractEmailHtml(payload) {
+
     if (!payload) {
         return "";
     }
@@ -184,6 +239,7 @@ function extractEmailHtml(payload) {
         payload.body &&
         payload.body.data
     ) {
+
         return Buffer.from(
             payload.body.data,
             "base64url"
@@ -191,7 +247,9 @@ function extractEmailHtml(payload) {
     }
 
     if (payload.parts) {
+
         for (const part of payload.parts) {
+
             const html = extractEmailHtml(part);
 
             if (html) {
