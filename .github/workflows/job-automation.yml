@@ -3,6 +3,10 @@ name: AI Job Automation
 on:
   workflow_dispatch:
 
+  # Enable after successful cloud pipeline testing.
+  # schedule:
+  #   - cron: "30 3 * * *"
+
 permissions:
   contents: read
 
@@ -43,6 +47,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
@@ -117,7 +123,7 @@ jobs:
             { mode: 0o600 }
           );
 
-          console.log("PASS: Gmail credential files restored");
+          console.log("PASS: Gmail credentials restored");
           NODE
 
       - name: Reconstruct and verify resume
@@ -153,10 +159,13 @@ jobs:
             throw new Error("Invalid resume filename");
           }
 
-          const buffer = Buffer.from(parts.join(""), "base64");
+          const buffer = Buffer.from(
+            parts.join(""),
+            "base64"
+          );
 
-          if (buffer.length !== 131465) {
-            throw new Error("Resume size mismatch");
+          if (buffer.length === 0 || buffer.length > 5 * 1024 * 1024) {
+            throw new Error("Invalid resume size");
           }
 
           if (buffer.subarray(0, 5).toString() !== "%PDF-") {
@@ -168,7 +177,10 @@ jobs:
             .update(buffer)
             .digest("hex");
 
-          if (hash !== process.env.RESUME_SHA256.toLowerCase()) {
+          if (
+            !process.env.RESUME_SHA256 ||
+            hash !== process.env.RESUME_SHA256.toLowerCase()
+          ) {
             throw new Error("Resume checksum mismatch");
           }
 
@@ -190,8 +202,7 @@ jobs:
           );
 
           console.log("PASS: Resume reconstructed");
-          console.log("PASS: PDF signature verified");
-          console.log("PASS: SHA256 checksum verified");
+          console.log("PASS: Resume checksum verified");
           console.log("Resume size:", buffer.length, "bytes");
           NODE
 
@@ -204,12 +215,14 @@ jobs:
         run: node testCloudDatabase.js
 
       - name: Verify database resume reference
+        timeout-minutes: 2
         env:
           RESUME_FILENAME: ${{ secrets.RESUME_FILENAME }}
         run: |
           node <<'NODE'
           const db = require("./config/db");
           const path = require("path");
+          const fs = require("fs");
 
           async function verify() {
             try {
@@ -222,18 +235,38 @@ jobs:
                 throw new Error("Candidate resume path missing");
               }
 
-              const savedPath = rows[0].resume_path.replace(/\\/g, "/");
-              const filename = path.posix.basename(savedPath);
+              const savedPath =
+                rows[0].resume_path.replace(/\\/g, "/");
+
+              const filename =
+                path.posix.basename(savedPath);
 
               if (filename !== process.env.RESUME_FILENAME) {
-                throw new Error("Database resume filename mismatch");
+                throw new Error("Resume filename mismatch");
               }
 
-              if (/^[a-zA-Z]:\//.test(savedPath) || savedPath.startsWith("/")) {
-                throw new Error("Database resume path is not portable");
+              if (
+                /^[a-zA-Z]:\//.test(savedPath) ||
+                savedPath.startsWith("/")
+              ) {
+                throw new Error("Resume path is not portable");
               }
 
-              console.log("PASS: Database resume filename matches");
+              const expectedPath = path.resolve(
+                "uploads",
+                "resumes",
+                filename
+              );
+
+              if (
+                path.resolve(savedPath) !== expectedPath ||
+                !fs.existsSync(expectedPath)
+              ) {
+                throw new Error("Resume path does not resolve correctly");
+              }
+
+              console.log("PASS: Database resume reference verified");
+
             } finally {
               await db.end();
             }
@@ -249,7 +282,9 @@ jobs:
         timeout-minutes: 2
         run: |
           node <<'NODE'
-          const { getGmailClient } = require("./services/gmailService");
+          const {
+            getGmailClient
+          } = require("./services/gmailService");
 
           async function test() {
             const gmail = await getGmailClient();
@@ -258,11 +293,15 @@ jobs:
               userId: "me"
             });
 
-            console.log("PASS: Gmail authentication successful");
+            console.log("PASS: Gmail authentication");
           }
 
           test().catch(error => {
-            console.error("Gmail authentication failed:", error.code || "Unknown error");
+            console.error(
+              "Gmail authentication failed:",
+              error.code || "Unknown error"
+            );
+
             process.exitCode = 1;
           });
           NODE
@@ -272,7 +311,8 @@ jobs:
         run: |
           node <<'NODE'
           async function test() {
-            const model = process.env.GEMINI_MODEL.replace(/^models\//, "");
+            const model = process.env.GEMINI_MODEL
+              .replace(/^models\//, "");
 
             const response = await fetch(
               "https://generativelanguage.googleapis.com/v1beta/models/" +
@@ -286,10 +326,13 @@ jobs:
             );
 
             if (!response.ok) {
-              throw new Error("Gemini API HTTP status: " + response.status);
+              throw new Error(
+                "Gemini API HTTP status: " +
+                response.status
+              );
             }
 
-            console.log("PASS: Gemini API key and model access");
+            console.log("PASS: Gemini API access");
           }
 
           test().catch(error => {
@@ -298,14 +341,98 @@ jobs:
           });
           NODE
 
-      - name: Cloud readiness summary
+      - name: Execute complete automation pipeline
+        timeout-minutes: 20
+        env:
+          TRIGGER_EVENT: ${{ github.event_name }}
         run: |
-          echo "Cloud database tests passed"
-          echo "Resume integrity verified"
-          echo "Gmail authentication passed"
-          echo "Gemini model access verified"
-          echo "Live email sending disabled"
-          echo "Cloud infrastructure test completed"
+          echo "Starting cloud automation"
+          echo "Live email sending: DISABLED"
+          echo "Portal submission: DISABLED"
+
+          if [ "$TRIGGER_EVENT" = "schedule" ]; then
+            node runAutomation.js --scheduled
+          else
+            node runAutomation.js
+          fi
+
+      - name: Display cloud database summary
+        timeout-minutes: 2
+        run: |
+          node <<'NODE'
+          const db = require("./config/db");
+
+          async function summary() {
+            try {
+              const tables = [
+                "jobs",
+                "job_filter_results",
+                "job_ai_matches",
+                "job_local_matches",
+                "application_email_drafts",
+                "applications",
+                "automation_runs"
+              ];
+
+              console.log("========================");
+              console.log("CLOUD DATABASE SUMMARY");
+              console.log("========================");
+
+              for (const table of tables) {
+                const [rows] = await db.execute(
+                  "SELECT COUNT(*) AS total FROM " + table
+                );
+
+                console.log(
+                  table + ":",
+                  Number(rows[0].total)
+                );
+              }
+
+              const [runs] = await db.execute(
+                `SELECT
+                    id,
+                    status,
+                    jobs_discovered,
+                    jobs_analyzed,
+                    emails_generated,
+                    emails_sent,
+                    started_at,
+                    completed_at
+                 FROM automation_runs
+                 WHERE user_id = ?
+                 ORDER BY id DESC
+                 LIMIT 1`,
+                [1]
+              );
+
+              console.log(
+                JSON.stringify(runs, null, 2)
+              );
+
+            } finally {
+              await db.end();
+            }
+          }
+
+          summary().catch(error => {
+            console.error(
+              "Database summary failed:",
+              error.code || error.name
+            );
+
+            process.exitCode = 1;
+          });
+          NODE
+
+      - name: Cloud execution summary
+        if: success()
+        run: |
+          echo "## AI Job Automation" >> "$GITHUB_STEP_SUMMARY"
+          echo "Cloud pipeline completed successfully." >> "$GITHUB_STEP_SUMMARY"
+          echo "Database: TiDB Cloud" >> "$GITHUB_STEP_SUMMARY"
+          echo "Live email sending: Disabled" >> "$GITHUB_STEP_SUMMARY"
+          echo "Portal submission: Disabled" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Clean private files
         if: always()
