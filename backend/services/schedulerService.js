@@ -4,11 +4,21 @@ const {
     runAutomation
 } = require("./automationPipelineService");
 
-
 let scheduledTask = null;
 
-
 function startScheduler() {
+
+    const enabled =
+        process.env.LOCAL_SCHEDULER_ENABLED === "true";
+
+    if (!enabled) {
+
+        console.log(
+            "Local scheduler disabled. GitHub Actions manages scheduled automation."
+        );
+
+        return null;
+    }
 
     if (scheduledTask) {
         return scheduledTask;
@@ -18,7 +28,7 @@ function startScheduler() {
 
         "0 9 * * *",
 
-        async() => {
+        async function() {
 
             console.log(
                 "Scheduled automation started:",
@@ -41,7 +51,7 @@ function startScheduler() {
 
                 console.error(
                     "Scheduled automation failed:",
-                    error.message
+                    error.code || error.name
                 );
             }
         },
@@ -53,12 +63,11 @@ function startScheduler() {
     );
 
     console.log(
-        "Scheduler initialized: Daily at 9:00 AM IST"
+        "Local scheduler initialized: Daily at 9 AM IST"
     );
 
     return scheduledTask;
 }
-
 
 module.exports = {
     startScheduler
