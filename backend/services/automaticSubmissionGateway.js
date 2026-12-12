@@ -1,4 +1,4 @@
-const {
+﻿const {
     getAutomationSettings
 } = require("./automationSettingsService");
 
@@ -79,7 +79,12 @@ async function executeAutomaticSubmission(
 
     await assertAutomationLock(lock);
 
-    return await runAutomaticApplications(userId);
+    return await runAutomaticApplications(
+    userId,
+    function() {
+        return assertAutomationLock(lock);
+    }
+);
 }
 
 module.exports = {

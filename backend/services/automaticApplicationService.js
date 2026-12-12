@@ -1,4 +1,4 @@
-const db = require("../config/db");
+﻿const db = require("../config/db");
 
 const {
     checkApplicationSafety
@@ -17,7 +17,7 @@ const {
 } = require("./automationSettingsService");
 
 
-async function runAutomaticApplications(userId = 1) {
+async function runAutomaticApplications(userId = 1, assertLock = null) {
 
     const settings = await getAutomationSettings(userId);
 
@@ -121,7 +121,13 @@ async function runAutomaticApplications(userId = 1) {
 
             summary.eligible++;
 
-            const result = await submitApplication(
+            if (typeof assertLock !== "function") {
+    throw new Error("Automation lock validation required");
+}
+
+await assertLock();
+
+const result = await submitApplication(
                 userId,
                 draft.id,
                 true
