@@ -2,9 +2,15 @@ name: AI Job Automation
 
 on:
   workflow_dispatch:
-
-  schedule:
-    - cron: "30 3 * * *"
+    inputs:
+      trigger_type:
+        description: "Automation trigger type"
+        required: true
+        default: "Manual"
+        type: choice
+        options:
+          - Manual
+          - Scheduled
 
 permissions:
   contents: read
@@ -343,13 +349,13 @@ jobs:
       - name: Execute complete automation pipeline
         timeout-minutes: 20
         env:
-          TRIGGER_EVENT: ${{ github.event_name }}
+          TRIGGER_EVENT: ${{ inputs.trigger_type }}
         run: |
           echo "Starting cloud automation"
           echo "Live email sending: DISABLED"
           echo "Portal submission: DISABLED"
 
-          if [ "$TRIGGER_EVENT" = "schedule" ]; then
+          if [ "$TRIGGER_EVENT" = "Scheduled" ]; then
             node runAutomation.js --scheduled
           else
             node runAutomation.js

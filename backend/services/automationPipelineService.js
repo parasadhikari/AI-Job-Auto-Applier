@@ -1,4 +1,4 @@
-﻿const db = require("../config/db");
+const db = require("../config/db");
 
 const {
     acquireAutomationLock,
@@ -120,6 +120,43 @@ async function runAutomation(
                 skipped: true,
                 message: "Scheduled automation disabled"
             };
+        }
+
+        // Prevent repeated scheduled executions on the same IST day.
+
+        if (triggerType === "Scheduled") {
+
+            const [existingRuns] = await db.execute(
+                `SELECT id, status
+                 FROM automation_runs
+                 WHERE user_id = ?
+                   AND trigger_type = 'Scheduled'
+                   AND DATE(
+                       DATE_ADD(started_at, INTERVAL 330 MINUTE)
+                   ) = DATE(
+                       DATE_ADD(UTC_TIMESTAMP(), INTERVAL 330 MINUTE)
+                   )
+                 ORDER BY id DESC
+                 LIMIT 1`,
+                [userId]
+            );
+
+            if (existingRuns.length > 0) {
+
+                console.log(
+                    "Scheduled automation already attempted today:",
+                    existingRuns[0].id
+                );
+
+                return {
+                    success: true,
+                    skipped: true,
+                    existing_run_id: existingRuns[0].id,
+                    existing_status: existingRuns[0].status,
+                    emails_sent: 0,
+                    message: "Daily scheduled automation already attempted"
+                };
+            }
         }
 
         const [run] = await db.execute(
