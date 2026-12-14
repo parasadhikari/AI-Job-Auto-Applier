@@ -52,6 +52,34 @@ const ashbyCompanies = [{
 ];
 
 
+
+leverCompanies.push(
+    {
+        name: "Drivetrain",
+        boardToken: "drivetrain"
+    },
+    {
+        name: "Paytm",
+        boardToken: "paytm"
+    }
+);
+
+
+ashbyCompanies.push(
+    {
+        name: "Interview Kickstart",
+        boardToken: "interview-kickstart"
+    },
+    {
+        name: "Emergence Software",
+        boardToken: "emergence"
+    },
+    {
+        name: "Outmarket AI",
+        boardToken: "outmarket"
+    }
+);
+
 // Clean unnecessary spaces
 function cleanText(text) {
     return String(text || "")
@@ -109,7 +137,7 @@ function extractLocation(job) {
 function isDeveloperJob(title) {
 
     const pattern =
-        /\b(software|full[\s-]?stack|front[\s-]?end|back[\s-]?end|mern|web developer|react|node\.?js|python developer|application developer|sde)\b/i;
+        /\b(software|full[\s-]?stack|front[\s-]?end|back[\s-]?end|mern|web developer|react|node\.?js|python developer|application developer|sde|swe|ui developer|javascript developer|typescript developer)\b/i;
 
     return pattern.test(title);
 }
