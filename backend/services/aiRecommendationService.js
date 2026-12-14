@@ -1,5 +1,34 @@
 const db = require("../config/db");
 
+const recommendationCase = `CASE
+    WHEN j.is_active = 0
+        OR f.filter_status = 'Rejected'
+    THEN 'Not Recommended'
+
+    WHEN a.matched_at IS NULL
+        OR a.matched_at <
+            UTC_TIMESTAMP() - INTERVAL 24 HOUR
+        OR a.matched_at > UTC_TIMESTAMP()
+        OR a.model_name IS NULL
+        OR a.model_name <> ?
+        OR CHAR_LENGTH(TRIM(COALESCE(j.description, ''))) < 200
+    THEN 'Review'
+
+    WHEN a.match_score < 50
+    THEN 'Not Recommended'
+
+    WHEN a.match_score >= 75
+        AND a.confidence = 'High'
+        AND f.filter_status = 'Matched'
+        AND j.is_active = 1
+        AND j.availability_verified_at >=
+            UTC_TIMESTAMP() - INTERVAL 12 HOUR
+        AND j.availability_verified_at <= UTC_TIMESTAMP()
+    THEN 'Recommended'
+
+    ELSE 'Review'
+END`;
+
 async function refreshAiRecommendations(userId = 1) {
 
     const model =
@@ -16,39 +45,7 @@ async function refreshAiRecommendations(userId = 1) {
             ON f.job_id = j.id
             AND f.user_id = a.user_id
 
-         SET a.recommendation = CASE
-
-            WHEN j.is_active = 0
-                OR f.filter_status = 'Rejected'
-
-            THEN 'Not Recommended'
-
-            WHEN a.matched_at IS NULL
-                OR a.matched_at <
-                    UTC_TIMESTAMP() - INTERVAL 24 HOUR
-                OR a.matched_at > UTC_TIMESTAMP()
-                OR a.model_name <> ?
-
-            THEN 'Review'
-
-            WHEN a.match_score < 50
-
-            THEN 'Not Recommended'
-
-            WHEN a.match_score >= 75
-                AND a.confidence = 'High'
-                AND f.filter_status = 'Matched'
-                AND j.is_active = 1
-                AND j.availability_verified_at >=
-                    UTC_TIMESTAMP() - INTERVAL 12 HOUR
-                AND j.availability_verified_at <=
-                    UTC_TIMESTAMP()
-
-            THEN 'Recommended'
-
-            ELSE 'Review'
-
-         END
+         SET a.recommendation = ${recommendationCase}
 
          WHERE a.user_id = ?`, [model, userId]
     );
@@ -74,5 +71,6 @@ async function refreshAiRecommendations(userId = 1) {
 }
 
 module.exports = {
-    refreshAiRecommendations
+    refreshAiRecommendations,
+    recommendationCase
 };

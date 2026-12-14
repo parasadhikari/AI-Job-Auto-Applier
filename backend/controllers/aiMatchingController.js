@@ -1,6 +1,14 @@
 const db = require("../config/db");
 
 const {
+    recommendationCase
+} = require("../services/aiRecommendationService");
+
+const MODEL =
+    process.env.GEMINI_MODEL ||
+    "gemini-3.5-flash-lite";
+
+const {
     runAiMatching
 } = require("../services/aiMatchingPipeline");
 
@@ -71,7 +79,7 @@ async function getAiMatches(req, res) {
 
         const [rows] = await db.execute(
             `SELECT
-                a.*,
+                a.*, ${recommendationCase} AS current_recommendation,
                 j.title,
                 j.company,
                 j.location,
@@ -86,12 +94,15 @@ async function getAiMatches(req, res) {
                 ON f.job_id = a.job_id
                 AND f.user_id = a.user_id
              WHERE a.user_id = ?
-             ORDER BY a.match_score DESC`, [1]
+             ORDER BY a.match_score DESC`, [MODEL, 1]
         );
 
         return res.json({
             success: true,
-            matches: rows
+            matches: rows.map(({ current_recommendation, ...row }) => ({
+                ...row,
+                recommendation: current_recommendation
+            }))
         });
 
     } catch (error) {
@@ -126,8 +137,18 @@ async function getAiStats(req, res) {
                 ), 0) AS not_recommended,
                 COALESCE(AVG(match_score), 0)
                     AS average_score
-             FROM job_ai_matches
-             WHERE user_id = ?`, [1]
+             FROM (
+                 SELECT
+                     a.match_score,
+                     ${recommendationCase} AS recommendation
+                 FROM job_ai_matches a
+                 JOIN jobs j
+                     ON j.id = a.job_id
+                 JOIN job_filter_results f
+                     ON f.job_id = a.job_id
+                     AND f.user_id = a.user_id
+                 WHERE a.user_id = ?
+             ) current_matches`, [MODEL, 1]
         );
 
         const today = new Date()

@@ -107,12 +107,17 @@ async function runAiMatching(
 
             AND ap.id IS NULL
 
+            AND CHAR_LENGTH(
+                TRIM(COALESCE(j.description, ''))
+            ) >= 200
+
             AND (
                 a.id IS NULL
                 OR a.matched_at IS NULL
                 OR a.matched_at <
                     UTC_TIMESTAMP() - INTERVAL 24 HOUR
                 OR a.matched_at > UTC_TIMESTAMP()
+                OR a.model_name IS NULL
                 OR a.model_name <> ?
             )
 
@@ -147,8 +152,16 @@ async function runAiMatching(
             END,
 
             CASE
-                WHEN a.id IS NULL THEN 0
-                ELSE 1
+                WHEN a.match_score >= 75
+                    AND a.confidence = 'High'
+                    AND j.is_active = 1
+                    AND j.availability_verified_at >=
+                        UTC_TIMESTAMP() - INTERVAL 12 HOUR
+                    AND j.availability_verified_at <=
+                        UTC_TIMESTAMP()
+                THEN 0
+                WHEN a.id IS NULL THEN 1
+                ELSE 2
             END,
 
             a.matched_at ASC,

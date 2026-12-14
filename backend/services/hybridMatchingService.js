@@ -20,18 +20,6 @@ async function runHybridMatching(
 
     try {
 
-        aiResult = await runAiMatching(
-            userId,
-            aiLimit
-        );
-
-    } catch (error) {
-
-        aiError = "AI matching failed";
-    }
-
-    try {
-
         localResult = await runAndSaveLocalMatching(
             userId,
             localLimit
@@ -40,6 +28,18 @@ async function runHybridMatching(
     } catch (error) {
 
         localError = "Local matching failed";
+    }
+
+    try {
+
+        aiResult = await runAiMatching(
+            userId,
+            aiLimit
+        );
+
+    } catch (error) {
+
+        aiError = "AI matching failed";
     }
 
     const aiProcessed = aiResult ?

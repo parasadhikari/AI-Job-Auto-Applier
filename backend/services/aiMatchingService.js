@@ -1,4 +1,5 @@
 const db = require("../config/db");
+const cheerio = require("cheerio");
 
 const {
     getGeminiClient
@@ -217,6 +218,23 @@ async function matchJob(userId, jobId) {
 
     const job = rows[0];
 
+    const $ = cheerio.load(
+        String(job.description || "").slice(0, 200000)
+    );
+
+    $("script, style, noscript").remove();
+
+    const descriptionText = $.root()
+        .text()
+        .replace(/\s+/g, " ")
+        .trim();
+
+    if (descriptionText.length < 200) {
+        throw new Error(
+            "Insufficient job description for AI matching"
+        );
+    }
+
     if (job.filter_status === "Rejected") {
         throw new Error(
             "Rejected jobs are excluded from AI matching"
@@ -275,7 +293,7 @@ async function matchJob(userId, jobId) {
         min_experience: job.min_experience,
         max_experience: job.max_experience,
         job_type: job.job_type,
-        description: cleanJobText(job.description)
+        description: cleanJobText(descriptionText)
     };
 
     const prompt = `
