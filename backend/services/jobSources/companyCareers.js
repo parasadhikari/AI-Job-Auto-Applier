@@ -121,7 +121,12 @@ async function fetchGreenhouseJobs(company) {
         `https://boards-api.greenhouse.io/v1/boards/${company.boardToken}/jobs?content=true`;
 
     const response = await axios.get(url, {
-        timeout: 30000
+        timeout: 15000,
+        maxRedirects: 0,
+        maxContentLength: 15000000,
+        headers: {
+            Accept: "application/json"
+        }
     });
 
     const jobs = response.data.jobs || [];
@@ -202,7 +207,12 @@ async function fetchLeverJobs(company) {
         `https://api.lever.co/v0/postings/${company.boardToken}?mode=json`;
 
     const response = await axios.get(url, {
-        timeout: 30000
+        timeout: 15000,
+        maxRedirects: 0,
+        maxContentLength: 15000000,
+        headers: {
+            Accept: "application/json"
+        }
     });
 
     const jobs = response.data;
@@ -349,7 +359,12 @@ async function fetchAshbyJobs(company) {
         `https://api.ashbyhq.com/posting-api/job-board/${company.boardToken}`;
 
     const response = await axios.get(url, {
-        timeout: 30000
+        timeout: 15000,
+        maxRedirects: 0,
+        maxContentLength: 15000000,
+        headers: {
+            Accept: "application/json"
+        }
     });
 
     const jobs = response.data.jobs;

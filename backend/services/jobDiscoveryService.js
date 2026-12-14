@@ -110,8 +110,49 @@ async function discoverAllJobs() {
                 // Skip duplicate job keys
                 if (allJobs.has(normalizedJob.job_key)) {
 
-                    duplicates++;
+                    const existing = allJobs.get(
+                        normalizedJob.job_key
+                    );
 
+                    const merged = { ...existing };
+
+                    const fields = [
+                        "location",
+                        "salary",
+                        "experience_required",
+                        "job_type",
+                        "workplace_type",
+                        "country",
+                        "posted_at"
+                    ];
+
+                    for (const field of fields) {
+                        if (!merged[field] && normalizedJob[field]) {
+                            merged[field] = normalizedJob[field];
+                        }
+                    }
+
+                    const oldDescription = String(
+                        existing.description || ""
+                    ).trim();
+
+                    const newDescription = String(
+                        normalizedJob.description || ""
+                    ).trim();
+
+                    if (
+                        newDescription.length >
+                        oldDescription.length
+                    ) {
+                        merged.description = newDescription;
+                    }
+
+                    allJobs.set(
+                        normalizedJob.job_key,
+                        merged
+                    );
+
+                    duplicates++;
                     duplicateJobs++;
 
                     continue;

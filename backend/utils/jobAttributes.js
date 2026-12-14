@@ -76,8 +76,23 @@ function detectJobType(job) {
 // 3. Detect workplace type
 function detectWorkplaceType(job) {
 
-    if (job.workplace_type) {
-        return job.workplace_type;
+    const workplace = String(job.workplace_type || "")
+        .toLowerCase()
+        .replace(/[\s_-]+/g, "");
+
+    if (workplace === "remote") {
+        return "Remote";
+    }
+
+    if (workplace === "hybrid") {
+        return "Hybrid";
+    }
+
+    if (
+        workplace === "onsite" ||
+        workplace === "inoffice"
+    ) {
+        return "On-site";
     }
 
     const location = job.location || "";
@@ -168,7 +183,7 @@ function detectExperience(job) {
 
     // Example: 0-1 years or 3–5 years
     const range = text.match(
-        /\b(\d{1,2})\s*(?:-|–|—|to)\s*(\d{1,2})\s*(?:years?|yrs?)\b/i
+        /\b(\d{1,2})\s*(?:-|\u2013|\u2014|to)\s*(\d{1,2})\s*(?:years?|yrs?)\b/i
     );
 
     if (range) {

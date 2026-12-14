@@ -78,13 +78,13 @@ function extractLinkedInJobs(html) {
         );
 
         const parts = companyLocation
-            .split("·")
+            .split(/\u00C2?\u00B7/)
             .map(part => part.trim());
 
         const company = parts[0] || null;
 
         const location =
-            parts.slice(1).join(" · ").trim() || null;
+            parts.slice(1).join(", ").trim() || null;
 
         // Skip incomplete job listings
         if (!title || !company) {
