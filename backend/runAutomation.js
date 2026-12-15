@@ -1,6 +1,16 @@
 require("dotenv").config();
 
-process.env.EMAIL_SEND_ENABLED = "false";
+const liveEmailEnabled =
+    process.env.EMAIL_SEND_ENABLED === "true" &&
+    process.env.AUTOMATIC_APPLICATION_ENABLED === "true";
+
+process.env.EMAIL_SEND_ENABLED =
+    liveEmailEnabled ? "true" : "false";
+
+process.env.AUTOMATIC_APPLICATION_ENABLED =
+    liveEmailEnabled ? "true" : "false";
+
+// Unattended portal submission remains disabled.
 process.env.PORTAL_AUTOMATION_ENABLED = "false";
 process.env.PORTAL_DRY_RUN = "true";
 
@@ -11,12 +21,14 @@ const {
 } = require("./services/automationPipelineService");
 
 async function main() {
+
     const triggerType =
         process.argv.includes("--scheduled") ?
         "Scheduled" :
         "Manual";
 
     try {
+
         console.log("==============================");
         console.log("AI JOB AUTO APPLIER");
 
@@ -34,7 +46,11 @@ async function main() {
 
         console.log("Trigger:", triggerType);
 
-        console.log("Live sending: DISABLED");
+        console.log(
+            "Live email sending:",
+            liveEmailEnabled ? "ENABLED" : "DISABLED"
+        );
+
         console.log("Portal submission: DISABLED");
 
         console.log("==============================");
@@ -52,7 +68,10 @@ async function main() {
             process.exitCode = 1;
         }
 
-        if (Number(result.emails_sent || 0) > 0) {
+        if (!liveEmailEnabled &&
+            Number(result.emails_sent || 0) > 0
+        ) {
+
             console.error(
                 "Unexpected email submission detected"
             );
@@ -61,19 +80,25 @@ async function main() {
         }
 
     } catch (error) {
+
         console.error(
             "Automation runner failed:",
-            error.code || error.name || "Unknown error"
+            error.code ||
+            error.name ||
+            "Unknown error"
         );
 
         process.exitCode = 1;
 
     } finally {
+
         await db.end();
     }
 }
 
 main().catch(function() {
+
     console.error("Automation shutdown failed");
+
     process.exitCode = 1;
 });

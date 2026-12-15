@@ -70,7 +70,9 @@ async function runAutomation(
         applications_recovered: 0,
         applications_unresolved: 0,
         quota_exhausted: false,
-        live_sending_enabled: false
+        live_sending_enabled:
+            process.env.EMAIL_SEND_ENABLED === "true" &&
+            process.env.AUTOMATIC_APPLICATION_ENABLED === "true"
     };
 
     async function runStage(name, callback) {

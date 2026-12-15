@@ -45,6 +45,7 @@ jobs:
       AI_DAILY_MATCH_LIMIT: "10"
       EMAIL_DAILY_SEND_LIMIT: "20"
       EMAIL_SEND_ENABLED: "false"
+      AUTOMATIC_APPLICATION_ENABLED: "false"
 
       PORTAL_AUTOMATION_ENABLED: "false"
       PORTAL_DRY_RUN: "true"
