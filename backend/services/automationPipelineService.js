@@ -333,6 +333,47 @@ async function runAutomation(
             }
         );
 
+                // Classify available application methods.
+
+        await runStage(
+            "Application routing",
+            async function() {
+
+                const {
+                    getApplicationRoutes
+                } = require("./applicationRoutingService");
+
+                const result = await getApplicationRoutes(
+                    userId,
+                    500
+                );
+
+                summary.application_routing = result.summary;
+
+                console.log(
+                    "Application routing:",
+                    JSON.stringify(result.summary)
+                );
+
+                console.table(
+                    result.routes
+                        .filter(function(job) {
+                            return job.route !== "BLOCKED" &&
+                                job.route !== "REVIEW_REQUIRED";
+                        })
+                        .map(function(job) {
+                            return {
+                                id: job.job_id,
+                                company: job.company,
+                                title: job.title,
+                                route: job.route,
+                                score: job.match_score
+                            };
+                        })
+                );
+            }
+        );
+
         // 6. Generate application drafts.
 
         await runStage(
@@ -407,6 +448,13 @@ async function runAutomation(
                         AND j.availability_verified_at <=
                             UTC_TIMESTAMP()
 
+                        AND j.email_application_allowed = 1
+                        AND j.hr_email IS NOT NULL
+                        AND j.email_verification_url = j.job_url
+                        AND j.email_verification_evidence IS NOT NULL
+                        AND j.email_verified_at BETWEEN
+                            UTC_TIMESTAMP() - INTERVAL 12 HOUR
+                            AND UTC_TIMESTAMP()
                         AND d.id IS NULL
                         AND ap.id IS NULL
 

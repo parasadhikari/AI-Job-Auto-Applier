@@ -122,7 +122,7 @@ function detectSeniority(title) {
         return "Senior";
     }
 
-    if (/\b(sde[\s-]?[23]|engineer\s+(ii|iii|iv|2|3|4)|level\s+[2-9])\b/i.test(text)) {
+    if (/\b(sde[\s-]?[234]|engineer[\s-]+(?:ii|iii|iv|2|3|4)|engineer\s+in\s+test[\s-]+(?:ii|iii|iv|2|3|4)|level\s+[2-9])\b/i.test(text)) {
         return "Experienced";
     }
 
@@ -178,55 +178,94 @@ function detectExperience(job) {
         job.experience_required || "",
         job.title || "",
         job.description || ""
-    ].join(" ");
+    ].join(" ")
+     .replace(/\u00a0/g, " ")
+     .replace(/[\u2013\u2014]/g, "-");
 
+    const candidates = [];
 
-    // Example: 0-1 years or 3–5 years
-    const range = text.match(
-        /\b(\d{1,2})\s*(?:-|\u2013|\u2014|to)\s*(\d{1,2})\s*(?:years?|yrs?)\b/i
-    );
+    const patterns = [
+        {
+            regex: /\b(\d{1,2})\s*(?:-|to)\s*(\d{1,2})\s*(?:years?|yrs?)\b/gi,
+            range: true,
+            divisor: 1
+        },
+        {
+            regex: /\b(\d{1,2})\s*\+\s*(?:years?|yrs?)\b/gi,
+            range: false,
+            divisor: 1
+        },
+        {
+            regex: /\b(?:minimum(?:\s+of)?|at least)\s+(\d{1,2})\s*(?:years?|yrs?)\b/gi,
+            range: false,
+            divisor: 1
+        },
+        {
+            regex: /\b(\d{1,2})\s*(?:years?|yrs?)\s+(?:of\s+)?(?:relevant\s+|professional\s+|work\s+)?experience\b/gi,
+            range: false,
+            divisor: 1
+        },
+        {
+            regex: /\b(\d{1,2})\s*(?:-|to)\s*(\d{1,2})\s*months?\s+(?:of\s+)?experience\b/gi,
+            range: true,
+            divisor: 12
+        }
+    ];
 
-    if (range) {
+    for (const pattern of patterns) {
+
+        for (const match of text.matchAll(pattern.regex)) {
+
+            const min = Number(match[1]) / pattern.divisor;
+
+            const max = pattern.range
+                ? Number(match[2]) / pattern.divisor
+                : null;
+
+            if (min > 30 ||
+                (max !== null && max < min)) {
+                continue;
+            }
+
+            candidates.push({
+                min: min,
+                max: max,
+                evidence: match[0]
+            });
+        }
+    }
+
+    // Prefer conservative review when requirements differ.
+    if (candidates.length > 0) {
+
+        candidates.sort(function(a, b) {
+            return b.min - a.min;
+        });
+
+        const selected = candidates[0];
 
         return {
-            min: Number(range[1]),
-            max: Number(range[2]),
-            evidence: range[0]
+            min: selected.min,
+            max: selected.max,
+            evidence: candidates.map(function(item) {
+                return item.evidence;
+            }).join("; ").slice(0, 250)
         };
     }
 
-
-    // Example: 3+ years
-    const minimum = text.match(
-        /\b(\d{1,2})\s*\+\s*(?:years?|yrs?)\b/i
+    const entryLevel = text.match(
+        /\b(?:no\s+(?:prior\s+|previous\s+|work\s+)?experience\s+(?:is\s+)?required|freshers?\s+(?:are\s+)?welcome|freshers?\s+(?:can|may)\s+apply)\b/i
     );
 
-    if (minimum) {
+    if (entryLevel) {
 
         return {
-            min: Number(minimum[1]),
+            min: 0,
             max: null,
-            evidence: minimum[0]
+            evidence: entryLevel[0]
         };
     }
 
-
-    // Example: 2 years of experience
-    const exact = text.match(
-        /\b(\d{1,2})\s*(?:years?|yrs?)\s+(?:of\s+)?(?:relevant\s+|professional\s+|work\s+)?experience\b/i
-    );
-
-    if (exact) {
-
-        return {
-            min: Number(exact[1]),
-            max: null,
-            evidence: exact[0]
-        };
-    }
-
-
-    // Experience requirement is unknown
     return {
         min: null,
         max: null,
@@ -236,6 +275,7 @@ function detectExperience(job) {
 
 
 // 8. Enrich standardized job
+
 function enrichJob(job) {
 
     const experience = detectExperience(job);
