@@ -366,6 +366,11 @@ jobs:
         working-directory: backend
         run: node getApplicationQueue.js
 
+      - name: Generate daily application report
+        if: always()
+        working-directory: backend
+        run: node generateDailyReport.js
+
       - name: Display cloud database summary
         timeout-minutes: 2
         run: |
