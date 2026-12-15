@@ -361,6 +361,10 @@ jobs:
             node runAutomation.js
           fi
 
+      - name: Generate eligible application queue
+        working-directory: backend
+        run: node getApplicationQueue.js
+
       - name: Display cloud database summary
         timeout-minutes: 2
         run: |
