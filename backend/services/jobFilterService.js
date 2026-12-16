@@ -77,6 +77,23 @@ function matchesRole(job, preferences) {
         roleGroups[role] || [role];
 
 
+    const developerRoles = [
+        "fullstackdeveloper",
+        "frontenddeveloper",
+        "backenddeveloper",
+        "webdeveloper",
+        "pythondeveloper",
+        "softwaredeveloper",
+        "softwaredeveloperintern"
+    ];
+
+    if (
+        preferredRoles.includes("softwaredeveloper") &&
+        developerRoles.includes(role)
+    ) {
+        return true;
+    }
+
     return preferredRoles.some(preferred =>
 
         compatibleRoles.includes(preferred) ||
@@ -273,9 +290,25 @@ function evaluateJob(rawJob, preferences) {
 
     } else {
 
-        reviewReasons.push(
-            "Exact experience requirement is unknown."
-        );
+        const explicitInternship =
+            job.seniority === "Entry-level" &&
+            job.job_type === "Internship" &&
+            /\b(intern|internship)\b/i.test(job.title || "") &&
+            job.source === "Company Website" &&
+            String(job.description || "").trim().length >= 200;
+
+        if (explicitInternship) {
+
+            matchedReasons.push(
+                "Explicit internship; exact experience unspecified."
+            );
+
+        } else {
+
+            reviewReasons.push(
+                "Exact experience requirement is unknown."
+            );
+        }
     }
 
 

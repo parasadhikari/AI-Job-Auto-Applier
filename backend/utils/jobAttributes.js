@@ -69,6 +69,28 @@ function detectJobType(job) {
         return "Contract";
     }
 
+    const description = String(job.description || "");
+
+    const match = description.match(
+        /\b(?:employment type|job type|position type)\s*:\s*(full[\s-]?time|part[\s-]?time|internship|contract)\b/i
+    );
+
+    if (match) {
+
+        const type = match[1]
+            .toLowerCase()
+            .replace(/[\s-]+/g, "");
+
+        const types = {
+            fulltime: "Full-time",
+            parttime: "Part-time",
+            internship: "Internship",
+            contract: "Contract"
+        };
+
+        return types[type] || null;
+    }
+
     return null;
 }
 

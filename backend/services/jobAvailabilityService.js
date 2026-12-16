@@ -142,6 +142,10 @@ function findOfficialJob(jobs, details) {
 
         if (details.provider === "Ashby") {
 
+            if (job.isListed === false) {
+                return false;
+            }
+
             const officialDetails =
                 getBoardDetails(job.jobUrl);
 
@@ -178,8 +182,12 @@ async function verifyJobAvailability(
          FROM jobs j
          JOIN job_filter_results f
             ON f.job_id = j.id
-         WHERE f.user_id = ?
-            AND f.filter_status != 'Rejected'
+         LEFT JOIN applications ap
+             ON ap.job_id = j.id
+             AND ap.user_id = f.user_id
+          WHERE f.user_id = ?
+             AND ap.id IS NULL
+             AND f.filter_status != 'Rejected'
             AND j.source = 'Company Website'
             AND (
                 j.availability_verified_at IS NULL
@@ -188,7 +196,8 @@ async function verifyJobAvailability(
                 OR j.availability_verified_at > UTC_TIMESTAMP()
             )
          ORDER BY
-            j.availability_verified_at ASC,
+             FIELD(f.filter_status, 'Matched', 'Review'),
+             j.availability_verified_at ASC,
             j.last_seen_at DESC
          LIMIT ?`, [userId, limit]
     );

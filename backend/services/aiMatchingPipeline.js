@@ -121,10 +121,11 @@ async function runAiMatching(
                 OR a.model_name <> ?
             )
 
-            AND (
-                j.is_active IS NULL
-                OR j.is_active = 1
-            )
+            AND j.is_active = 1
+
+            AND j.availability_verified_at BETWEEN
+                UTC_TIMESTAMP() - INTERVAL 12 HOUR
+                AND UTC_TIMESTAMP()
 
          ORDER BY
 
