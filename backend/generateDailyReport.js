@@ -74,6 +74,47 @@ async function main() {
 
         const run = runs[0];
 
+        const started = new Date(run.started_at);
+
+        const runDate = started.toLocaleDateString(
+            "en-IN",
+            { timeZone: "Asia/Kolkata" }
+        );
+
+        if (runDate !== date) {
+
+            lines.push(
+                "**Warning:** Latest database run is not from today.",
+                ""
+            );
+        }
+
+        if (run.status !== "Completed") {
+
+            lines.push(
+                "**Warning:** Automation is incomplete. " +
+                "Some vacancies may not have been analyzed.",
+                ""
+            );
+        }
+
+        lines.push(
+            "**Run started (IST):** " +
+            safe(started.toLocaleString(
+                "en-IN",
+                { timeZone: "Asia/Kolkata" }
+            )),
+            ""
+        );
+
+        if (run.error_message) {
+
+            lines.push(
+                "**Execution errors recorded:** Yes",
+                ""
+            );
+        }
+
         lines.push(
             "| Metric | Result |",
             "|---|---|",
@@ -109,7 +150,7 @@ async function main() {
         "",
         "| Metric | Count |",
         "|---|---:|",
-        "| Candidates checked | " + routes.total + " |",
+        "| Candidates checked (maximum 500) | " + routes.total + " |",
         "| Email ready | " + routes.email_ready + " |",
         "| Email approval required | " +
         routes.email_approval_required + " |",
@@ -168,7 +209,7 @@ async function main() {
     if (actionable.length === 0) {
 
         lines.push(
-            "No eligible vacancies currently available."
+            "No actionable vacancies identified in the current queue. Pending reviews may contain suitable jobs."
         );
 
     } else {

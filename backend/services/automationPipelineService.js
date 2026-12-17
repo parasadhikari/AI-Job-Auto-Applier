@@ -59,6 +59,32 @@ async function runAutomation(
 
     const errors = [];
 
+    if (
+        process.env.GMAIL_PREFLIGHT_STATUS &&
+        process.env.GMAIL_PREFLIGHT_STATUS !== "success"
+    ) {
+
+        errors.push("Gmail preflight failed");
+
+        console.warn(
+            "Gmail preflight failed. " +
+            "Automatic submission will remain blocked."
+        );
+    }
+
+    if (
+        process.env.GEMINI_PREFLIGHT_STATUS &&
+        process.env.GEMINI_PREFLIGHT_STATUS !== "success"
+    ) {
+
+        errors.push("Gemini preflight failed");
+
+        console.warn(
+            "Gemini preflight failed. " +
+            "Automatic submission will remain blocked."
+        );
+    }
+
     const summary = {
         jobs_discovered: 0,
         jobs_analyzed: 0,

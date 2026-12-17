@@ -285,6 +285,8 @@ jobs:
           NODE
 
       - name: Test Gmail authentication
+        id: gmail_preflight
+        continue-on-error: true
         timeout-minutes: 2
         run: |
           node <<'NODE'
@@ -313,6 +315,8 @@ jobs:
           NODE
 
       - name: Verify Gemini API access
+        id: gemini_preflight
+        continue-on-error: true
         timeout-minutes: 2
         run: |
           node <<'NODE'
@@ -350,6 +354,8 @@ jobs:
       - name: Execute complete automation pipeline
         timeout-minutes: 20
         env:
+          GMAIL_PREFLIGHT_STATUS: ${{ steps.gmail_preflight.outcome }}
+          GEMINI_PREFLIGHT_STATUS: ${{ steps.gemini_preflight.outcome }}
           TRIGGER_EVENT: ${{ inputs.trigger_type }}
         run: |
           echo "Starting cloud automation"
@@ -363,6 +369,7 @@ jobs:
           fi
 
       - name: Generate eligible application queue
+        if: always()
         working-directory: backend
         run: node getApplicationQueue.js
 

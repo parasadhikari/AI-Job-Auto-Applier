@@ -2,19 +2,89 @@ function sleep(ms) {
     return new Promise(resolve => setTimeout(resolve, ms));
 }
 
-function isRetryableError(error) {
+function getErrorStatus(error) {
 
-    const status = Number(
-        error.status || error.code || 0
-    );
+    const candidates = [
+        error.status,
+        error.statusCode,
+        error.code,
+        error.response && error.response.status
+    ];
 
-    if ([429, 500, 502, 503, 504].includes(status)) {
-        return true;
+    for (const value of candidates) {
+
+        const status = Number(value);
+
+        if (
+            Number.isInteger(status) &&
+            status >= 400 &&
+            status <= 599
+        ) {
+            return status;
+        }
     }
 
     const message = String(error.message || "");
 
-    return /\b(429|500|502|503|504)\b/.test(message);
+    const match = message.match(
+        /\b(400|401|403|404|408|429|500|502|503|504)\b/
+    );
+
+    return match ? Number(match[1]) : 0;
+}
+
+function classifyGeminiError(error) {
+
+    const status = getErrorStatus(error);
+
+    const message = String(error.message || "");
+
+    if (
+        message.includes("Daily AI matching limit reached")
+    ) {
+        return "DAILY_LIMIT";
+    }
+
+    if (status === 429) {
+        return "RATE_LIMIT";
+    }
+
+    if ([408, 500, 502, 503, 504].includes(status)) {
+        return "TEMPORARY_UNAVAILABLE";
+    }
+
+    if ([401, 403].includes(status)) {
+        return "AUTHORIZATION_ERROR";
+    }
+
+    if (status === 404) {
+        return "MODEL_OR_RESOURCE_NOT_FOUND";
+    }
+
+    if (status === 400) {
+        return "INVALID_REQUEST";
+    }
+
+    if (
+        message.includes("Insufficient job description") ||
+        message.includes("Job already has an application") ||
+        message.includes("Job is inactive") ||
+        message.includes("Rejected jobs are excluded") ||
+        message === "Job not found"
+    ) {
+        return "JOB_NOT_ELIGIBLE";
+    }
+
+    if (
+        error instanceof SyntaxError ||
+        message.startsWith("Invalid AI") ||
+        message === "Invalid match reason" ||
+        message === "Invalid confidence"
+    ) {
+        return "INVALID_AI_RESPONSE";
+    }
+
+    return "UNKNOWN_ERROR";
 }
 
 async function generateWithRetry(
@@ -27,7 +97,7 @@ async function generateWithRetry(
         let attempt = 0; attempt <= maxRetries; attempt++
     ) {
 
-        // Every attempt counts towards the daily budget.
+        // Every attempt consumes our internal daily budget.
         await reserveRequest();
 
         try {
@@ -36,18 +106,39 @@ async function generateWithRetry(
 
         } catch (error) {
 
-            if (!isRetryableError(error) ||
+            const status = getErrorStatus(error);
+
+            const category = classifyGeminiError(error);
+
+            console.warn(
+                "Gemini request failed:",
+                JSON.stringify({
+                    status: status || "Unknown",
+                    category: category,
+                    attempt: attempt + 1,
+                    maximum_attempts: maxRetries + 1
+                })
+            );
+
+            // Do not repeatedly consume quota on HTTP 429.
+            if (category === "RATE_LIMIT") {
+                throw error;
+            }
+
+            if (
+                category !== "TEMPORARY_UNAVAILABLE" ||
                 attempt === maxRetries
             ) {
                 throw error;
             }
 
             const delay =
-                10000 * Math.pow(2, attempt);
+                15000 * Math.pow(2, attempt);
 
             console.warn(
-                `Gemini temporarily unavailable. ` +
-                `Retrying in ${delay / 1000} seconds...`
+                "Retrying Gemini in " +
+                delay / 1000 +
+                " seconds..."
             );
 
             await sleep(delay);
@@ -56,5 +147,7 @@ async function generateWithRetry(
 }
 
 module.exports = {
-    generateWithRetry
+    generateWithRetry,
+    getErrorStatus,
+    classifyGeminiError
 };

@@ -1,6 +1,11 @@
 const db = require("../config/db");
 
 const {
+    getErrorStatus,
+    classifyGeminiError
+} = require("../utils/geminiRetry");
+
+const {
     matchJob
 } = require("./aiMatchingService");
 
@@ -215,11 +220,48 @@ async function runAiMatching(
 
         } catch (error) {
 
-            failed++;
+            const category =
+                classifyGeminiError(error);
+
+            const status =
+                getErrorStatus(error);
 
             console.error(
                 "Matching failed:",
-                error.code || error.name
+                JSON.stringify({
+                    job_id: job.id,
+                    category: category,
+                    status: status || "Unknown"
+                })
+            );
+
+            if (category === "DAILY_LIMIT") {
+
+                console.log(
+                    "Daily AI budget exhausted."
+                );
+
+                break;
+            }
+
+            failed++;
+
+            if (
+                category === "JOB_NOT_ELIGIBLE" ||
+                category === "INVALID_AI_RESPONSE"
+            ) {
+
+                console.log(
+                    "Skipping individual job:",
+                    job.id
+                );
+
+                continue;
+            }
+
+            console.warn(
+                "Stopping AI matching safely:",
+                category
             );
 
             break;
