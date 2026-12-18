@@ -1,3 +1,5 @@
+﻿const { enrichAlertJob } = require("../../utils/jobAlertEnrichment");
+
 const cheerio = require("cheerio");
 
 const {
@@ -158,7 +160,7 @@ function extractNaukriJobs(html) {
         };
 
         if (!uniqueJobs.has(jobUrl)) {
-            uniqueJobs.set(jobUrl, job);
+            uniqueJobs.set(jobUrl, enrichAlertJob(job, ""));
         }
     });
 

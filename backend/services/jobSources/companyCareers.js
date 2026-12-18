@@ -90,15 +90,22 @@ function cleanText(text) {
 // Convert HTML description into plain text
 function cleanDescription(html) {
 
-    const decoded = cheerio.load(html || "")
-        .root()
-        .text();
+    let value = String(html || "");
 
-    const $ = cheerio.load(decoded);
+    if (/&lt;\/?[a-z][\s\S]*?&gt;/i.test(value)) {
 
-    $("script, style").remove();
+        value = cheerio.load(value)
+            .root()
+            .text();
+    }
 
-    $("p, div, li, h1, h2, h3, h4, br")
+    const $ = cheerio.load(value);
+
+    $("script, style, noscript, iframe").remove();
+
+    $("br").replaceWith(" ");
+
+    $("p, div, li, h1, h2, h3, h4, h5, section, tr, td")
         .append(" ");
 
     return cleanText($.root().text());

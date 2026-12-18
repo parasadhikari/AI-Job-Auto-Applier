@@ -1,3 +1,5 @@
+﻿const { enrichAlertJob } = require("../../utils/jobAlertEnrichment");
+
 const cheerio = require("cheerio");
 
 const {
@@ -106,13 +108,13 @@ function extractIndeedJobs(html) {
             // Prevent duplicate jobs
             if (!jobs.has(jobKey)) {
 
-                jobs.set(jobKey, {
+                jobs.set(jobKey, enrichAlertJob({
                     title: title,
                     company: company,
                     location: location,
                     source: "Indeed",
                     job_url: jobUrl
-                });
+                }, detailsRow.text()));
             }
         }
     );

@@ -205,6 +205,7 @@ function detectExperience(job) {
      .replace(/[\u2013\u2014]/g, "-");
 
     const candidates = [];
+    const matchedRanges = [];
 
     const patterns = [
         {
@@ -238,6 +239,17 @@ function detectExperience(job) {
 
         for (const match of text.matchAll(pattern.regex)) {
 
+            const start = match.index;
+            const end = start + match[0].length;
+
+            const overlapsRange = matchedRanges.some(function(range) {
+                return start < range.end && end > range.start;
+            });
+
+            if (overlapsRange) {
+                continue;
+            }
+
             const min = Number(match[1]) / pattern.divisor;
 
             const max = pattern.range
@@ -247,6 +259,13 @@ function detectExperience(job) {
             if (min > 30 ||
                 (max !== null && max < min)) {
                 continue;
+            }
+
+            if (pattern.range) {
+                matchedRanges.push({
+                    start: start,
+                    end: end
+                });
             }
 
             candidates.push({

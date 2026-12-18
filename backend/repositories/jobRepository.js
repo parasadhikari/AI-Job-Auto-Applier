@@ -138,10 +138,26 @@ async function upsertJob(job, connection = db) {
                 jobs.location
             ),
 
-            description = COALESCE(
-                VALUES(description),
-                jobs.description
-            ),
+            description = CASE
+                WHEN VALUES(description) IS NULL
+                    OR TRIM(VALUES(description)) = ''
+                THEN jobs.description
+
+                WHEN jobs.description IS NULL
+                    OR TRIM(jobs.description) = ''
+                THEN VALUES(description)
+
+                WHEN VALUES(source) = 'Company Website'
+                    AND CHAR_LENGTH(TRIM(VALUES(description))) >= 200
+                THEN VALUES(description)
+
+                WHEN jobs.source != 'Company Website'
+                    AND CHAR_LENGTH(TRIM(VALUES(description))) >
+                        CHAR_LENGTH(TRIM(jobs.description))
+                THEN VALUES(description)
+
+                ELSE jobs.description
+            END,
 
             experience_required = COALESCE(
                 VALUES(experience_required),

@@ -22,3 +22,10 @@ dist/
 # System files
 .DS_Store
 Thumbs.db
+# Local credentials and diagnostic exports
+token.*.json
+credentials.*.json
+phase*.txt
+finalApplicationIntegration.txt
+jobAlertStructures.json
+manualApplicationShortlist.json

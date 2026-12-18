@@ -1,4 +1,12 @@
-const db = require("../config/db");
+﻿const db = require("../config/db");
+
+const {
+    evaluateJob
+} = require("./jobFilterService");
+
+const {
+    getUserPreferences
+} = require("./preferenceService");
 
 const {
     runJobPipeline
@@ -28,6 +36,8 @@ async function savePipelineResults(pipelineResult) {
 
 
     const userId = pipelineResult.user_id;
+
+    const preferences = await getUserPreferences(userId);
 
 
     // Combine all three job categories
@@ -76,6 +86,16 @@ async function savePipelineResults(pipelineResult) {
 
         for (const job of allJobs) {
 
+            const [previousRows] = await connection.execute(
+                `SELECT *
+                 FROM jobs
+                 WHERE job_key = ?
+                 LIMIT 1`,
+                [job.job_key]
+            );
+
+            const previousJob = previousRows[0] || null;
+
             // Insert or update job details
             const jobResult = await upsertJob(
 
@@ -99,6 +119,100 @@ async function savePipelineResults(pipelineResult) {
 
             savedJobs++;
 
+            const [storedRows] = await connection.execute(
+                `SELECT *
+                 FROM jobs
+                 WHERE id = ?
+                 LIMIT 1`,
+                [jobId]
+            );
+
+            if (!storedRows.length) {
+                throw new Error("Stored job not found.");
+            }
+
+            const storedJob = storedRows[0];
+
+            const correctedJob = evaluateJob(
+                storedJob,
+                preferences
+            );
+
+            // Preserve review warnings from incoming metadata.
+            for (const reason of job.review_reasons || []) {
+
+                if (!correctedJob.review_reasons.includes(reason)) {
+                    correctedJob.review_reasons.push(reason);
+                }
+            }
+
+            if (
+                correctedJob.filter_status === "Matched" &&
+                correctedJob.review_reasons.length > 0
+            ) {
+                correctedJob.filter_status = "Review";
+            }
+
+            await connection.execute(
+                `UPDATE jobs SET
+                    detected_role = ?,
+                    seniority = ?,
+                    min_experience = ?,
+                    max_experience = ?,
+                    experience_evidence = ?
+                 WHERE id = ?`,
+                [
+                    correctedJob.detected_role,
+                    correctedJob.seniority,
+                    correctedJob.min_experience,
+                    correctedJob.max_experience,
+                    correctedJob.experience_evidence,
+                    jobId
+                ]
+            );
+
+            const importantFields = [
+                "title",
+                "company",
+                "description",
+                "location",
+                "country",
+                "workplace_type",
+                "job_type",
+                "experience_required",
+                "min_experience",
+                "max_experience",
+                "detected_role",
+                "seniority"
+            ];
+
+            const materialChange = previousJob &&
+                importantFields.some(function(field) {
+
+                    const before = previousJob[field] == null
+                        ? null
+                        : String(previousJob[field]);
+
+                    const after = correctedJob[field] == null
+                        ? null
+                        : String(correctedJob[field]);
+
+                    return before !== after;
+                });
+
+            if (materialChange) {
+
+                await connection.execute(
+                    `UPDATE job_ai_matches
+                     SET matched_at = DATE_SUB(
+                         UTC_TIMESTAMP(),
+                         INTERVAL 2 DAY
+                     )
+                     WHERE job_id = ?`,
+                    [jobId]
+                );
+            }
+
 
             // Insert or update filtering result
             await upsertFilterResult(
@@ -107,7 +221,7 @@ async function savePipelineResults(pipelineResult) {
 
                 jobId,
 
-                job,
+                correctedJob,
 
                 connection
 

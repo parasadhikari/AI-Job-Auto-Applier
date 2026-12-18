@@ -1,3 +1,5 @@
+﻿const { enrichAlertJob } = require("../../utils/jobAlertEnrichment");
+
 const cheerio = require("cheerio");
 
 const {
@@ -97,13 +99,13 @@ function extractLinkedInJobs(html) {
 
         // Prevent duplicate jobs
         if (!jobs.has(jobId)) {
-            jobs.set(jobId, {
+            jobs.set(jobId, enrichAlertJob({
                 title: title,
                 company: company,
                 location: location,
                 source: "LinkedIn",
                 job_url: jobUrl
-            });
+            }, $(element).text()));
         }
     });
 

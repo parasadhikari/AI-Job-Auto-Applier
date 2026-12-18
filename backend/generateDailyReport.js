@@ -1,6 +1,11 @@
-require("dotenv").config();
+﻿require("dotenv").config();
 
 const fs = require("fs");
+const path = require("node:path");
+
+const {
+    execFileSync
+} = require("node:child_process");
 const db = require("./config/db");
 
 const {
@@ -237,6 +242,101 @@ async function main() {
         "---",
         "Report generated without sending applications."
     );
+
+    lines.push(
+        "",
+        "## Manual application shortlist",
+        "",
+        "These vacancies require manual verification.",
+        "Priority is a ranking value, not a percentage.",
+        ""
+    );
+
+    try {
+
+        const shortlistPath = path.join(
+            __dirname,
+            "manualApplicationShortlist.json"
+        );
+
+        execFileSync(
+            process.execPath,
+            [
+                path.join(
+                    __dirname,
+                    "generateManualShortlist.js"
+                )
+            ],
+            {
+                cwd: __dirname,
+                encoding: "utf8",
+                timeout: 120000
+            }
+        );
+
+        const shortlist = JSON.parse(
+            fs.readFileSync(shortlistPath, "utf8")
+        );
+
+        if (!Array.isArray(shortlist)) {
+            throw new Error("Invalid shortlist.");
+        }
+
+        if (shortlist.length === 0) {
+
+            lines.push(
+                "No manual candidates identified."
+            );
+
+        } else {
+
+            lines.push(
+                "| Company | Role | Location | Priority | Application |",
+                "|---|---|---|---:|---|"
+            );
+
+            for (const job of shortlist) {
+
+                const url = new URL(job.url);
+
+                if (
+                    url.protocol !== "https:" ||
+                    url.username ||
+                    url.password
+                ) {
+                    continue;
+                }
+
+                const link = url.href
+                    .replace(/\(/g, "%28")
+                    .replace(/\)/g, "%29")
+                    .replace(/\|/g, "%7C");
+
+                lines.push(
+                    "| " + safe(job.company) +
+                    " | " + safe(job.title) +
+                    " | " + safe(job.location) +
+                    " | " + safe(job.priority) +
+                    " | [Apply online](" + link + ") |"
+                );
+            }
+
+            lines.push(
+                "",
+                "Possible reposts are grouped in the shortlist JSON.",
+                "Check the job description and application status before applying."
+            );
+        }
+
+    } catch (error) {
+
+        lines.push(
+            "Manual shortlist unavailable: " +
+            safe(error.message)
+        );
+
+        process.exitCode = 1;
+    }
 
     const report = lines.join("\n");
 
