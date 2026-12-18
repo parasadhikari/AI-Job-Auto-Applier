@@ -140,18 +140,18 @@ async function upsertJob(job, connection = db) {
 
             description = CASE
                 WHEN VALUES(description) IS NULL
-                    OR TRIM(VALUES(description)) = ''
+                    OR CHAR_LENGTH(TRIM(VALUES(description))) = 0
                 THEN jobs.description
 
                 WHEN jobs.description IS NULL
-                    OR TRIM(jobs.description) = ''
+                    OR CHAR_LENGTH(TRIM(jobs.description)) = 0
                 THEN VALUES(description)
 
-                WHEN VALUES(source) = 'Company Website'
+                WHEN CAST(VALUES(source) AS BINARY) = CAST('Company Website' AS BINARY)
                     AND CHAR_LENGTH(TRIM(VALUES(description))) >= 200
                 THEN VALUES(description)
 
-                WHEN jobs.source != 'Company Website'
+                WHEN CAST(jobs.source AS BINARY) != CAST('Company Website' AS BINARY)
                     AND CHAR_LENGTH(TRIM(VALUES(description))) >
                         CHAR_LENGTH(TRIM(jobs.description))
                 THEN VALUES(description)
