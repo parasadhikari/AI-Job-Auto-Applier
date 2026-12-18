@@ -564,11 +564,31 @@ async function runAutomation(
 
 await runStage("Automatic submission", async function() {
 
-    const result = await executeAutomaticSubmission(
-        userId,
-        lock,
-        errors
-    );
+    const routing = summary.application_routing;
+
+    let result;
+
+    if (
+        routing &&
+        routing.email_ready === 0
+    ) {
+        console.log(
+            "Automatic submission skipped: No eligible emails"
+        );
+
+        result = {
+            success: true,
+            skipped: true,
+            sent: 0,
+            reason: "No eligible email applications"
+        };
+    } else {
+        result = await executeAutomaticSubmission(
+            userId,
+            lock,
+            errors
+        );
+    }
 
     summary.automatic_submission = result;
     summary.emails_sent = Number(result.sent || 0);
