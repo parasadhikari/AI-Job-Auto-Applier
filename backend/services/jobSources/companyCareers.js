@@ -81,6 +81,17 @@ ashbyCompanies.push(
 );
 
 // Clean unnecessary spaces
+greenhouseCompanies.push(
+    { name: "Canonical", boardToken: "canonical" },
+    { name: "Graviton Research Capital", boardToken: "gravitonresearchcapital" },
+    { name: "Particle41", boardToken: "particle41llc" }
+);
+
+leverCompanies.push(
+    { name: "ShyftLabs", boardToken: "shyftlabs" },
+    { name: "Wing Assistant", boardToken: "getwingapp" }
+);
+
 function cleanText(text) {
     return String(text || "")
         .replace(/\s+/g, " ")
