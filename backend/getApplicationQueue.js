@@ -6,89 +6,56 @@ const {
     getApplicationRoutes
 } = require("./services/applicationRoutingService");
 
-async function main() {
+const {
+    getBoardDetails
+} = require("./services/jobAvailabilityService");
 
+async function main() {
     const result = await getApplicationRoutes(1, 500);
 
-    const queue = result.routes.filter(function(job) {
+    const queue = [];
 
+    for (const job of result.routes) {
         if (job.route !== "PORTAL_MANUAL") {
-            return false;
+            continue;
         }
 
-        try {
+        const details = getBoardDetails(job.job_url);
 
-            const url = new URL(job.job_url);
+        if (!details) continue;
 
-            return url.origin ===
-                "https://jobs.ashbyhq.com" &&
-                !url.username &&
-                !url.password &&
-                !url.search &&
-                !url.hash &&
-                /^\/[a-z0-9_-]+\/[a-f0-9-]{36}\/?$/i
-                .test(url.pathname);
+        queue.push({
+            id: job.job_id,
+            company: job.company,
+            title: job.title,
+            portal: details.provider,
+            score: Number(job.match_score)
+        });
+    }
 
-        } catch (error) {
-            return false;
-        }
-    });
+    queue.sort((a, b) => b.score - a.score);
 
-    queue.sort(function(a, b) {
-        return Number(b.match_score) -
-            Number(a.match_score);
-    });
-
-    console.log("\n===== APPLICATION QUEUE =====\n");
+    console.log("\n===== APPLICATION QUEUE =====");
 
     console.table(result.summary);
+    console.table(queue);
 
-    console.table(
-        queue.map(function(job) {
+    console.log("Eligible portal applications:", queue.length);
 
-            return {
-                id: job.job_id,
-                company: job.company,
-                title: job.title,
-                score: job.match_score
-            };
-        })
-    );
-
-    console.log(
-        "Eligible Ashby candidates:",
-        queue.length
-    );
-
-    if (queue.length > 0) {
-
-        console.log("\nRecommended next application:");
-
+    for (const job of queue.slice(0, 5)) {
         console.log(
-            "node prepareAshbyApplication.js " +
-            queue[0].job_id
-        );
-
-    } else {
-
-        console.log(
-            "No eligible Ashby applications currently available."
+            "node applyToJob.js " + job.id
         );
     }
 
-    console.log("\nApplications submitted: 0");
+    console.log("Applications submitted: 0");
     console.log("Gemini requests: 0");
     console.log("Database writes: 0");
 }
 
 main()
-    .catch(function(error) {
-
+    .catch(error => {
         console.error(error.message);
         process.exitCode = 1;
-
     })
-    .finally(async function() {
-
-        await db.end();
-    });
+    .finally(() => db.end());
