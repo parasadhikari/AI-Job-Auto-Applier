@@ -1,4 +1,8 @@
 const {
+    discoverRecruitmentEmails
+} = require("./jobSources/recruitmentEmails");
+
+const {
     discoverLinkedInJobs
 } = require("./jobSources/linkedin");
 
@@ -30,6 +34,11 @@ async function discoverAllJobs() {
 
 
     const sources = [
+        {
+            name: "Recruitment Email",
+            discover: discoverRecruitmentEmails
+        },
+
 
         {
             name: "LinkedIn",
