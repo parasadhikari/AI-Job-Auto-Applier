@@ -44,7 +44,7 @@ function findExplicitInvitation(description) {
     }
 
     const pattern =
-        /\b(?:please\s+)?(?:send|submit|email|forward)\s+(?:us\s+)?(?:your\s+)?(?:resume|cv|application)\s+(?:to|at)\s+([A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,})/gi;
+        /\b(?:please\s+)?(?:(?:send|submit|email|forward)\s+(?:us\s+)?(?:your\s+)?(?:resume|cv|application)\s+(?:to|at)|apply\s+(?:at|to|via|by\s+emailing))\s+([A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,})/gi;
 
     const invitations = new Map();
 
